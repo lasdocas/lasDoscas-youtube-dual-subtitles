@@ -21,6 +21,8 @@ const popupScriptSource = fs.readFileSync(
   'utf8'
 ).replace(/\r\n/g, '\n');
 
+const aiConfigSource = fs.readFileSync(path.resolve(__dirname, '..', 'ai-config.js'), 'utf8');
+
 function extractBetween(startMarker, endMarker) {
   const start = contentSource.indexOf(startMarker);
   const end = contentSource.indexOf(endMarker, start);
@@ -28,6 +30,53 @@ function extractBetween(startMarker, endMarker) {
   assert.notEqual(end, -1, `Missing end marker: ${endMarker}`);
   return contentSource.slice(start, end);
 }
+
+test('copying a subtitle without Shift copies only its original text', async () => {
+  const copied = [];
+  const context = {
+    checkContext: () => true,
+    isOrphaned: false,
+    isShiftPressed: false,
+    getCurrentSourceSubtitle: () => 'Original caption',
+    buildTimestampedSubtitle: () => '[1:23] Original caption',
+    buildFullCopyText: () => 'Video title\nhttps://youtube.com/watch?v=id\n\n[1:23] Original caption',
+    writeTextToClipboard: async text => copied.push(text),
+    showCopySuccess() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    extractBetween('async function copyCurrentSubtitle(event)', 'function bindCopyButton'),
+    context
+  );
+
+  await context.copyCurrentSubtitle({ currentTarget: { closest: () => ({}) }, shiftKey: false });
+
+  assert.deepEqual(copied, ['Original caption']);
+});
+
+test('copying a subtitle with Shift keeps the full timestamped format', async () => {
+  const copied = [];
+  const fullText = 'Video title\nhttps://youtube.com/watch?v=id\n\n[1:23] Original caption';
+  const context = {
+    checkContext: () => true,
+    isOrphaned: false,
+    isShiftPressed: false,
+    getCurrentSourceSubtitle: () => 'Original caption',
+    buildTimestampedSubtitle: () => '[1:23] Original caption',
+    buildFullCopyText: () => fullText,
+    writeTextToClipboard: async text => copied.push(text),
+    showCopySuccess() {}
+  };
+  vm.createContext(context);
+  vm.runInContext(
+    extractBetween('async function copyCurrentSubtitle(event)', 'function bindCopyButton'),
+    context
+  );
+
+  await context.copyCurrentSubtitle({ currentTarget: { closest: () => ({}) }, shiftKey: true });
+
+  assert.deepEqual(copied, [fullText]);
+});
 
 function loadCaptionAlgorithms() {
   const context = {
@@ -37,7 +86,15 @@ function loadCaptionAlgorithms() {
     Map,
     Set
   };
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
 
   const source = [
     extractBetween('function isSpaceDelimitedLang', 'function getHintMessage'),
@@ -61,7 +118,15 @@ function loadCaptionAlgorithms() {
 
 function loadPlayerScaleCalculator() {
   const context = { Number };
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   const source = [
     extractBetween('const BASE_PLAYER_WIDTH_PX', 'let trackMode'),
     'globalThis.calculatePlayerScaleForTest = calculatePlayerScale;'
@@ -113,7 +178,15 @@ function loadLiveAsrIndicatorHarness() {
       if (timer) timer.cleared = true;
     }
   };
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     'const LIVE_ASR_NOTICE_DURATION_MS = 5000;',
     'let liveAsrConfirmed = false;',
@@ -351,7 +424,15 @@ test('wrapper scaling grows monotonically between its boundaries', () => {
 
 test('rolling ASR lane stays near the picture center and widens on small players', () => {
   const context = {};
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     "const TRACK_MODE = { LIVE_ASR: 'LIVE_ASR', FILE_READY: 'FILE_READY', FILE_WARMING: 'FILE_WARMING' };",
     "let trackMode = 'FILE_WARMING';",
@@ -672,7 +753,13 @@ test('already enhanced cues never re-enter AI processing', () => {
 });
 
 test('AI results can replace standard translations without late Google overwrite', () => {
-  assert.match(contentSource, /function isAiTranslationSource[\s\S]*'groq'[\s\S]*'openrouter'/);
+  const context = { URL };
+  vm.createContext(context);
+  vm.runInContext(aiConfigSource + '\n' + extractBetween('function isAiTranslationSource', 'function getNextAiIndicatorSessionState'), context);
+  for (const provider of ['gemini', 'groq', 'openrouter', 'deepseek', 'bilibiliindextranslate', 'qwen', 'custom']) {
+    assert.equal(context.isAiTranslationSource(provider), true);
+  }
+  assert.equal(context.isAiTranslationSource('standard'), false);
   assert.match(contentSource, /function applyAiTranslation[\s\S]*translationSources\.set\(sourceText, result\.source\)/);
   assert.match(contentSource, /if \(!isAiTranslationSource\(translationSources\.get\(sourceText\)\)\)[\s\S]*translationSources\.set\(sourceText, result\.source \|\| 'standard'\)/);
 });
@@ -706,7 +793,15 @@ test('AI requests are deduplicated and batch-preload is capped', () => {
 
 test('AI batches use compact ids and accept validated partial JSON results', () => {
   const context = { JSON, Map, Set };
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     "const AI_BATCH_PAYLOAD_PREFIX = 'LASDOSCAS_BATCH_V2\\n';",
     'const AI_TRANSLATION_CONTEXT_CUE_LIMIT = 3;',
@@ -735,7 +830,15 @@ test('AI batches use compact ids and accept validated partial JSON results', () 
 
 test('two long authored cues are eligible while short two-cue requests stay blocked', () => {
   const context = {};
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     'const AI_TRANSLATION_MIN_BATCH_CUES = 2;',
     'const AI_TRANSLATION_FORCE_BATCH_CUES = 24;',
@@ -803,14 +906,22 @@ test('downloaded subtitle files race translated-track mapping against standard w
 
 test('initial file AI warmup starts small for authored and auto-generated tracks', async () => {
   const context = { calls: [] };
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     'const AI_TRANSLATION_BATCH_CUE_LIMIT = 3;',
     'const AI_TRANSLATION_VISIBLE_BATCH_CUE_LIMIT = 2;',
     'let isAutoGenerated = false;',
     'let trackLoadGeneration = 7;',
     'const currentSettings = { enabled: true, aiEnabled: true, showTrans: true };',
-    "const preloadedSentencesList = ['a', 'b', 'c', 'd', 'e'].map((text) => ({ text }));",
+    "const preloadedSentencesList = ['a', 'b', 'c', 'd', 'e'].map((text, index) => ({ text, start: index * 6 }));",
     'function getPlayerVideoElement() { return { currentTime: 12 }; }',
     'function findNextCueIndexAtTime(playhead) { globalThis.playhead = playhead; return 2; }',
     'function startAiBatchEnhancement(texts, generation, options) {',
@@ -839,7 +950,7 @@ test('initial file AI warmup starts small for authored and auto-generated tracks
 
   await new Promise(setImmediate);
   assert.equal(context.calls.length, 2);
-  assert.deepEqual(Array.from(context.calls[1].texts), ['e', 'a', 'b']);
+  assert.deepEqual(Array.from(context.calls[1].texts), ['e']);
   assert.deepEqual({ ...context.calls[1].options }, { priority: 'prefetch' });
 
   assert.equal(context.warm(6), null);
@@ -899,7 +1010,15 @@ test('realtime AI waits for a substantial batch instead of sending short request
     setTimeout,
     clearTimeout
   };
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     'const AI_TRANSLATION_MAX_CHARS = 4500;',
     'const AI_TRANSLATION_BATCH_CUE_LIMIT = 48;',
@@ -1018,7 +1137,15 @@ test('file cue misses use standard translation while AI remains batch-only', () 
 
 test('a cue missed by a short prior window starts a new multi-cue batch', () => {
   const context = { batchCalls: [] };
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     'const AI_TRANSLATION_BATCH_CUE_LIMIT = 48;',
     'const AI_TRANSLATION_VISIBLE_BATCH_CUE_LIMIT = 4;',
@@ -1085,7 +1212,15 @@ test('native caption DOM is not rendered before original-track identity is known
 
 test('anchored AI lookahead does not degrade into one refill per cue', () => {
   const context = {};
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     'const AI_TRANSLATION_BATCH_CUE_LIMIT = 48;',
     extractBetween(
@@ -1150,7 +1285,15 @@ test('auto-generated AI refill waits for half a batch or half the time window', 
     refillCalls: 0,
     discarded: 0
   };
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     'const AUTO_TRANSLATION_WINDOW_REFRESH_SECONDS = 5;',
     'const AUTO_TRANSLATION_LOOKAHEAD_SECONDS = 60;',
@@ -1280,7 +1423,15 @@ test('AI indicator button toggles the shared AI setting and exposes accessible s
 
 test('AI indicator never returns to processing after the first enhanced result', () => {
   const context = {};
+  context.URL = URL;
+  context.canRunAiPlayback = () => true;
+  context.aiPlaybackSession = 'session';
+  context.aiTranslationAttempts = new Map();
+  context.AI_MAX_ATTEMPTS_PER_CUE = 2;
+  context.cancelAiPlaybackRequests = () => {};
+  context.AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
   vm.createContext(context);
+  vm.runInContext(aiConfigSource, context);
   vm.runInContext([
     extractBetween(
       'function getNextAiIndicatorSessionState',
@@ -1328,16 +1479,55 @@ test('AI indicator distinguishes live API results from cached AI translations', 
 test('open settings panels stay synchronized with the subtitle AI button', () => {
   assert.match(popupScriptSource, /chrome\.storage\.onChanged\.addListener\(\(changes, areaName\) => \{/);
   assert.match(popupScriptSource, /areaName !== 'local' \|\| !changes\.aiEnabled/);
-  assert.match(popupScriptSource, /enabled\.checked = aiSettings\.aiEnabled/);
-  assert.match(popupScriptSource, /details\.open = aiSettings\.aiEnabled/);
+  assert.match(popupScriptSource, /aiSettings\.aiEnabled = Boolean\(changes\.aiEnabled\.newValue\)/);
+  assert.doesNotMatch(popupScriptSource, /details\.open = aiSettings\.aiEnabled/);
 });
 
 test('AI settings content is grouped with spacing and theme-green background', () => {
-  assert.match(popupSource, /<div class="ai-settings-content">[\s\S]*id="aiProvider"[\s\S]*id="aiStatus"[\s\S]*<\/div>\s*<\/details>/);
+  assert.match(popupSource, /<div class="ai-settings-content"[^>]*>[\s\S]*id="aiProvider"[\s\S]*id="aiStatus"[\s\S]*<\/div>\s*<\/details>/);
   assert.match(popupSource, /\.ai-settings-content[\s\S]*background: rgba\(99, 230, 190, 0\.\d+\)/);
   assert.match(popupSource, /\.ai-settings-content[\s\S]*border-radius: 8px/);
   assert.match(popupSource, /\.ai-settings-content[\s\S]*line-height: 1\.5/);
   assert.match(popupSource, /#aiApiKey::placeholder \{ font-size: 11px; \}/);
-  assert.match(popupSource, /\.ai-key-action, \.ai-secondary-action[\s\S]*height: 28px;[\s\S]*min-height: 28px/);
+  assert.match(popupSource, /--ai-control-height: 26px;/);
+  assert.match(popupSource, /\.ai-key-action, \.ai-secondary-action[^}]*height: var\(--ai-control-height\);[^}]*min-height: var\(--ai-control-height\)/);
   assert.match(popupSource, /body\.dark-theme \.ai-settings-content \.ai-check-row \{ color: #eafff8; \}/);
+});
+
+
+test('AI subtitle cost controls stop generation while paused or hidden and cap attempts per cue', async () => {
+  const context = {
+    console: { info() {}, debug() {} }, Map, Set,
+    currentSettings: { enabled: true, aiEnabled: true, showTrans: true },
+    isOrphaned: false, document: { hidden: false },
+    getPlayerVideoElement: () => context.video,
+    video: { paused: false, seeking: false },
+    trackLoadGeneration: 1, trackMode: 'FILE_READY', aiPlaybackSession: 'session',
+    aiTranslationAttempts: new Map(), AI_MAX_ATTEMPTS_PER_CUE: 2,
+    isAiBatchLargeEnough: texts => texts.length >= 2,
+    getAiRequestKey: (text, generation) => `${generation}|${text}`,
+    getAiBatchTextWeight: texts => texts.join('').length,
+    setAiTranslationState() {}, markAiRetryFailure() {},
+    buildAiBatchPayload: texts => JSON.stringify(texts),
+    isAiTranslationSource: source => source === 'groq',
+    requestAiTranslation: async () => { context.requests++; return { text: '', error: 'invalid_response' }; },
+    requests: 0
+  };
+  vm.createContext(context);
+  vm.runInContext([
+    extractBetween('function canRunAiPlayback', 'function cancelAiPlaybackRequests'),
+    extractBetween('async function translateAiBatchItems', 'function runAiPrefetchJob'),
+    'globalThis.runBatch = translateAiBatchItems;'
+  ].join('\n'), context);
+  context.video.paused = true;
+  await context.runBatch(['one', 'two'], [], 1);
+  context.video.paused = false;
+  context.document.hidden = true;
+  await context.runBatch(['one', 'two'], [], 1);
+  assert.equal(context.requests, 0);
+  context.document.hidden = false;
+  await context.runBatch(['one', 'two'], [], 1);
+  await context.runBatch(['one', 'two'], [], 1);
+  await context.runBatch(['one', 'two'], [], 1);
+  assert.equal(context.requests, 2, 'a failed cue cannot trigger requests indefinitely');
 });

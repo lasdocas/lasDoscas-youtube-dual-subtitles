@@ -1,110 +1,29 @@
+importScripts('ai-config.js');
+
 const TRANSLATION_CACHE_MAX_ENTRIES = 500;
 const TRANSLATION_CACHE_TTL_MS = 30 * 60 * 1000;
 const TRANSLATION_CACHE_MAX_SOURCE_LENGTH = 2000;
 const translationCache = new Map();
-// Ordered from best expected subtitle quality to the lightest fallback. Keep
-// this list in one place so quota failover is deterministic and easy to tune.
-const GEMINI_MODELS = [
-  'gemini-3.5-flash',
-  'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite'
-];
-// Groq and OpenRouter expose OpenAI-compatible chat completion endpoints.
-// Keep model choices in the background so the popup only needs to collect a
-// provider and key, while retaining Gemini as the default for existing users.
-const AI_PROVIDER_CONFIG = {
-  gemini: { keyField: 'aiGeminiApiKey' },
-  groq: {
-    keyField: 'aiGroqApiKey',
-    endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-    model: 'llama-3.3-70b-versatile'
-  },
-  openrouter: {
-    keyField: 'aiOpenRouterApiKey',
-    endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-    model: 'openai/gpt-4o-mini'
-  }
-};
+// Provider defaults and editable connection profiles are shared with the popup.
+const AI_PROVIDER_CONFIG = LasDoscasAI.providers;
 const AI_PROVIDER_STORAGE_KEY = 'aiProvider';
 const AI_BATCH_PAYLOAD_PREFIX = 'LASDOSCAS_BATCH_V2\n';
 const AI_SUBTITLE_MIN_BATCH_CUES = 2;
 const AI_SUBTITLE_FORCE_BATCH_CUES = 24;
 const AI_SUBTITLE_MIN_BATCH_TEXT_WEIGHT = 240;
 const OPENAI_COMPATIBLE_TRANSLATION_TIMEOUT_MS = 30000;
+const PROVIDER_MIN_REQUEST_INTERVAL_MS = 4000;
+const providerQueues = new Map();
+const cancelledAiSessions = new Set();
+const activeAiControllers = new Map();
+const providerRateStates = new Map();
+const PROVIDER_RATE_STORAGE_KEY = 'aiProviderRateStates';
+let providerRateLoadPromise = null;
 const GEMINI_TRANSLATION_TIMEOUT_MS = 30000;
-// Keep the default traffic below the common free-tier RPM range. A project
-// with a higher quota can still adjust this without changing request logic.
-const GEMINI_MIN_REQUEST_INTERVAL_MS = 4000;
-const GEMINI_DEFAULT_COOLDOWN_MS = 60 * 1000;
-const GEMINI_MAX_COOLDOWN_MS = 15 * 60 * 1000;
-const GEMINI_DAILY_QUOTA_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-const GEMINI_RATE_STATE_STORAGE_KEY = 'geminiRateLimitState';
 const geminiInflightTranslations = new Map();
-let geminiRateState = {
-  models: {}
-};
-let geminiRateStateLoadPromise = null;
-const geminiRequestQueues = {
-  visible: [],
-  prefetch: []
-};
-let isGeminiQueueRunning = false;
-let geminiNextRequestAt = 0;
 
 function getSessionStorage() {
   return chrome.storage.session || chrome.storage.local;
-}
-
-function loadGeminiRateState() {
-  if (geminiRateStateLoadPromise) return geminiRateStateLoadPromise;
-  geminiRateStateLoadPromise = new Promise((resolve) => {
-    getSessionStorage().get(GEMINI_RATE_STATE_STORAGE_KEY, (data) => {
-      const storedState = data?.[GEMINI_RATE_STATE_STORAGE_KEY];
-      if (storedState && typeof storedState === 'object') {
-        // Ignore the old single-model state format; each model now has its
-        // own cooldown so one exhausted model cannot block healthy fallbacks.
-        const storedModels = storedState.models && typeof storedState.models === 'object'
-          ? storedState.models
-          : {};
-        // globalCooldownUntil existed briefly in an older format. Ignore it:
-        // Gemini quotas are commonly scoped per model, so one exhausted model
-        // must not block other models that still have quota.
-        geminiRateState = { models: {} };
-        GEMINI_MODELS.forEach((model) => {
-          const modelState = storedModels[model];
-          geminiRateState.models[model] = {
-            cooldownUntil: Number(modelState?.cooldownUntil) || 0,
-            nextRequestAt: Number(modelState?.nextRequestAt) || 0,
-            consecutiveRateLimits: Number(modelState?.consecutiveRateLimits) || 0,
-            unavailableUntil: Number(modelState?.unavailableUntil) || 0
-          };
-        });
-      }
-      resolve(geminiRateState);
-    });
-  });
-  return geminiRateStateLoadPromise;
-}
-
-function getGeminiModelState(model) {
-  if (!geminiRateState.models[model]) {
-    geminiRateState.models[model] = {
-      cooldownUntil: 0,
-      nextRequestAt: 0,
-      consecutiveRateLimits: 0,
-      unavailableUntil: 0
-    };
-  }
-  return geminiRateState.models[model];
-}
-
-function persistGeminiRateState() {
-  const storage = getSessionStorage();
-  if (typeof storage.set === 'function') {
-    storage.set({ [GEMINI_RATE_STATE_STORAGE_KEY]: geminiRateState });
-  }
 }
 
 function createGeminiHttpError(status, retryAfterMs = 0) {
@@ -137,136 +56,223 @@ function parseRetryAfterMs(response, errorText) {
   return 0;
 }
 
-function enterGeminiCooldown(model, response, errorText) {
-  const modelState = getGeminiModelState(model);
-  const retryAfterMs = parseRetryAfterMs(response, errorText);
-  const quotaDescription = String(errorText || '').toLowerCase();
-  const isDailyQuota = /per.?day|requestsperday|daily quota/.test(quotaDescription);
-  modelState.consecutiveRateLimits += 1;
-  const exponentialCooldown = Math.min(
-    GEMINI_DEFAULT_COOLDOWN_MS * (2 ** (modelState.consecutiveRateLimits - 1)),
-    GEMINI_MAX_COOLDOWN_MS
-  );
-  const cooldownMs = isDailyQuota
-    ? GEMINI_DAILY_QUOTA_COOLDOWN_MS
-    : Math.max(retryAfterMs, exponentialCooldown);
-  modelState.cooldownUntil = Math.max(modelState.cooldownUntil, Date.now() + cooldownMs);
-  modelState.nextRequestAt = Math.max(modelState.nextRequestAt, modelState.cooldownUntil);
-  persistGeminiRateState();
-  return cooldownMs;
-}
-
-function markGeminiModelUnavailable(model) {
-  const modelState = getGeminiModelState(model);
-  modelState.unavailableUntil = Date.now() + GEMINI_DAILY_QUOTA_COOLDOWN_MS;
-  modelState.cooldownUntil = Math.max(modelState.cooldownUntil, modelState.unavailableUntil);
-  persistGeminiRateState();
-}
-
-function getNextGeminiModel() {
-  const now = Date.now();
-  return GEMINI_MODELS.find((model) => getGeminiModelState(model).cooldownUntil <= now) || null;
-}
-
-async function executeGeminiRequest(task) {
-  await loadGeminiRateState();
-  const model = getNextGeminiModel();
-  const now = Date.now();
-  if (!model) {
-    const earliestCooldown = Math.min(...GEMINI_MODELS.map((name) => getGeminiModelState(name).cooldownUntil));
-    throw createGeminiHttpError(429, Math.max(0, earliestCooldown - now));
-  }
-  const modelState = getGeminiModelState(model);
-  // Rate-limit the project globally. A pacing window is not a provider error:
-  // queued work waits for its turn instead of being reported as a local 429.
-  const waitMs = Math.max(0, modelState.nextRequestAt - now, geminiNextRequestAt - now);
-  if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
-  if (modelState.cooldownUntil > Date.now()) {
-    throw createGeminiHttpError(429, modelState.cooldownUntil - Date.now());
-  }
-
-  geminiNextRequestAt = Date.now() + GEMINI_MIN_REQUEST_INTERVAL_MS;
-  modelState.nextRequestAt = geminiNextRequestAt;
-  persistGeminiRateState();
-  return task(model);
-}
-
-async function drainGeminiRequestQueue() {
-  if (isGeminiQueueRunning) return;
-  isGeminiQueueRunning = true;
-  try {
-    while (geminiRequestQueues.visible.length || geminiRequestQueues.prefetch.length) {
-      const entry = geminiRequestQueues.visible.shift() || geminiRequestQueues.prefetch.shift();
-      try {
-        entry.resolve(await executeGeminiRequest(entry.task));
-      } catch (error) {
-        entry.reject(error);
-      }
-    }
-  } finally {
-    isGeminiQueueRunning = false;
-    if (geminiRequestQueues.visible.length || geminiRequestQueues.prefetch.length) {
-      drainGeminiRequestQueue();
-    }
-  }
-}
-
-function queueGeminiRequest(task, priority = 'visible') {
-  const queueName = priority === 'prefetch' ? 'prefetch' : 'visible';
-  const queuedRequest = new Promise((resolve, reject) => {
-    geminiRequestQueues[queueName].push({ task, resolve, reject });
-  });
-  drainGeminiRequestQueue();
-  return queuedRequest;
-}
-
-function getGeminiApiKey() {
-  return new Promise((resolve) => {
-    chrome.storage.local.get(['aiRememberKey', 'aiGeminiApiKey'], (localData) => {
-      if (localData.aiRememberKey) {
-        resolve(String(localData.aiGeminiApiKey || '').trim());
-        return;
-      }
-      const sessionStorage = chrome.storage.session || chrome.storage.local;
-      sessionStorage.get('aiGeminiApiKey', (sessionData) => {
-        resolve(String(sessionData.aiGeminiApiKey || '').trim());
-      });
-    });
-  });
-}
-
 function getAiProvider() {
   return new Promise((resolve) => {
     chrome.storage.local.get([AI_PROVIDER_STORAGE_KEY], (data) => {
-      const provider = String(data?.[AI_PROVIDER_STORAGE_KEY] || 'gemini').toLowerCase();
-      resolve(AI_PROVIDER_CONFIG[provider] ? provider : 'gemini');
+      const provider = String(data?.[AI_PROVIDER_STORAGE_KEY] || 'bilibiliindextranslate').toLowerCase();
+      resolve(Object.hasOwn(AI_PROVIDER_CONFIG, provider) ? provider : 'bilibiliindextranslate');
     });
   });
 }
 
-function getAiApiKey(provider) {
+function getAiConnection(provider, override) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(['aiConnections', 'aiRememberKey'], (settings) => {
+      try { resolve(LasDoscasAI.connection(provider, settings, override)); } catch (error) { reject(error); }
+    });
+  });
+}
+
+function getAiApiKey(provider, connection) {
   const config = AI_PROVIDER_CONFIG[provider];
   if (!config) return Promise.resolve('');
-  if (provider === 'gemini') return getGeminiApiKey();
   return new Promise((resolve) => {
-    chrome.storage.local.get(['aiRememberKey', config.keyField], (localData) => {
-      if (localData.aiRememberKey) {
-        resolve(String(localData[config.keyField] || '').trim());
+    const bindingField = `${config.keyField}BaseUrl`;
+    chrome.storage.local.get(['aiRememberKey', config.keyField, bindingField], (localData) => {
+      const readKey = (data) => {
+        if (connection && !LasDoscasAI.keyMatchesBaseUrl(provider, connection.baseUrl, data[bindingField])) return '';
+        return String(data[config.keyField] || '').trim();
+      };
+      if (connection?.rememberKey ?? localData.aiRememberKey) {
+        resolve(readKey(localData));
         return;
       }
       const sessionStorage = chrome.storage.session || chrome.storage.local;
-      sessionStorage.get(config.keyField, (sessionData) => {
-        resolve(String(sessionData?.[config.keyField] || '').trim());
+      sessionStorage.get([config.keyField, bindingField], (sessionData) => {
+        resolve(readKey(sessionData || {}));
       });
     });
   });
 }
 
-function createProviderHttpError(provider, status) {
+function createProviderHttpError(provider, status, detail = '', retryAfterMs = 0) {
   const error = new Error(`${provider}_http_${status}`);
   error.status = status;
   error.provider = provider;
+  error.detail = detail;
+  error.retryAfterMs = retryAfterMs;
   return error;
+}
+
+function safeProviderDetail(value, apiKey = '', sourceText = '') {
+  let text = typeof value === 'string' ? value : String(value?.message || '');
+  if (apiKey) text = text.split(apiKey).join('[redacted]');
+  const batch = parseAiBatchPayload(sourceText);
+  const fragments = batch ? [...batch.context, ...batch.items.map(item => item[1])] : [sourceText];
+  fragments.filter(fragment => fragment.length >= 4).forEach(fragment => { text = text.split(fragment).join('[subtitle]'); });
+  return text.replace(/Bearer\s+[^\s"']+|\b(?:sk-|gsk_)[\w-]+/gi, '[redacted]')
+    .replace(/[\x00-\x1f]/g, ' ').slice(0, 320);
+}
+
+function describeAiError(error) {
+  const status = Number(error?.status) || 0;
+  const detail = error?.detail || '';
+  const message = String(error?.message || 'request_failed');
+  let code = error?.code || 'request_failed';
+  if (error?.message === 'request_cancelled') code = 'request_cancelled';
+  else if (error?.name === 'AbortError') code = 'timeout';
+  else if (status === 401) code = 'invalid_key';
+  else if (status === 402) code = 'insufficient_credits';
+  else if (status === 403) code = 'access_denied';
+  else if (status === 404 || /model.*(?:decommission|not.found|not.exist|unavailable)/i.test(detail)) code = 'model_unavailable';
+  else if (status === 429) code = 'rate_limited';
+  else if (status === 412 && error?.provider === 'bilibiliindextranslate') code = 'bilibili_browser_blocked';
+  else if (status >= 500) code = 'service_unavailable';
+  else if (status === 400 || status === 422) code = 'invalid_request';
+  else if (['missing_key', 'invalid_base_url', 'invalid_model', 'permission_required', 'invalid_response', 'truncated_response', 'invalid_batch_response'].includes(message)) code = message;
+  else if (/empty_.*_response/.test(message) || error instanceof SyntaxError) code = 'invalid_response';
+  else if (error instanceof TypeError) code = 'network_error';
+  return { code, status: status || undefined, detail, retryAfterMs: error?.retryAfterMs || 0 };
+}
+
+function publishAiDiagnostic(provider, connection, result) {
+  if (result.code === 'request_cancelled' || result.code === 'stale_configuration') return;
+  // Persist only sanitized diagnostics, never credentials or subtitle text.
+  getSessionStorage().set({ aiLastDiagnostic: {
+    provider, connection: connection ? LasDoscasAI.fingerprint(provider, { aiConnections: { [provider]: connection } }) : '',
+    at: Date.now(), ...result
+  } });
+}
+
+async function assertAiPermission(connection) {
+  if (!chrome.permissions?.contains) return;
+  const granted = await chrome.permissions.contains({ origins: [LasDoscasAI.hostPermission(connection.baseUrl)] });
+  if (!granted) throw new Error('permission_required');
+}
+
+async function assertCurrentAiConnection(connection, apiKey) {
+  const [current, provider] = await Promise.all([getAiConnection(connection.provider), getAiProvider()]);
+  const identity = config => LasDoscasAI.fingerprint(config.provider, { aiConnections: { [config.provider]: config } });
+  if (provider !== connection.provider || identity(current) !== identity(connection) ||
+      await getAiApiKey(connection.provider, current) !== apiKey) {
+    throw new Error('stale_configuration');
+  }
+  const enabled = await new Promise(resolve => chrome.storage.local.get(['aiEnabled'], data => resolve(data.aiEnabled)));
+  if (enabled === false) throw new Error('request_cancelled');
+  await assertAiPermission(current);
+}
+
+function aiSessionKey(sender, sessionId) {
+  if (!sender.tab || typeof sessionId !== 'string' || !sessionId || sessionId.length > 160) return '';
+  return `${sender.tab.id}|${sender.documentId || sender.frameId || 0}|${sessionId}`;
+}
+
+function assertAiRequestActive(context = {}) {
+  if (context.sessionKey && cancelledAiSessions.has(context.sessionKey)) throw new Error('request_cancelled');
+}
+
+function trackAiController(context, controller) {
+  assertAiRequestActive(context);
+  if (!context.sessionKey) return () => {};
+  let controllers = activeAiControllers.get(context.sessionKey);
+  if (!controllers) activeAiControllers.set(context.sessionKey, controllers = new Set());
+  controllers.add(controller);
+  return () => {
+    controllers.delete(controller);
+    if (!controllers.size) activeAiControllers.delete(context.sessionKey);
+  };
+}
+
+function aiHeaders(connection, apiKey) {
+  if (connection.protocol === 'anthropic') return {
+    'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01',
+    'anthropic-dangerous-direct-browser-access': 'true'
+  };
+  return { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
+}
+
+function getProviderRateKey(connection, apiKey) {
+  // Isolate accounts without storing keys in rate-limit metadata.
+  let hash = 5381;
+  for (const char of apiKey) hash = ((hash * 33) ^ char.charCodeAt(0)) >>> 0;
+  return `${connection.provider}|${connection.baseUrl}|${connection.model}|${hash.toString(16)}`;
+}
+
+async function loadProviderRateStates() {
+  if (!providerRateLoadPromise) providerRateLoadPromise = new Promise((resolve) => {
+    getSessionStorage().get(PROVIDER_RATE_STORAGE_KEY, (data) => {
+      Object.entries(data?.[PROVIDER_RATE_STORAGE_KEY] || {}).forEach(([key, state]) => {
+        if (Number(state.cooldownUntil) > Date.now()) providerRateStates.set(key, state);
+      });
+      resolve();
+    });
+  });
+  await providerRateLoadPromise;
+}
+
+function setProviderCooldown(key, error) {
+  if (![429, 503, 402].includes(error.status) &&
+      !(error.status === 412 && error.provider === 'bilibiliindextranslate')) return;
+  const duration = error.retryAfterMs || (error.status === 402 ? 5 * 60 * 1000 : 30 * 1000);
+  providerRateStates.set(key, { cooldownUntil: Date.now() + duration, status: error.status, detail: error.detail });
+  const active = Object.fromEntries(Array.from(providerRateStates).filter(([, state]) => state.cooldownUntil > Date.now()).slice(-50));
+  getSessionStorage().set({ [PROVIDER_RATE_STORAGE_KEY]: active });
+}
+
+function queueProviderRequest(connection, apiKey, priority, task) {
+  const key = getProviderRateKey(connection, apiKey);
+  let queue = providerQueues.get(key);
+  if (!queue) {
+    queue = { visible: [], prefetch: [], running: false, nextRequestAt: 0 };
+    providerQueues.set(key, queue);
+  }
+  const result = new Promise((resolve, reject) => {
+    if (queue.visible.length + queue.prefetch.length >= 8) { reject(new Error('request_cancelled')); return; }
+    queue[priority === 'prefetch' ? 'prefetch' : 'visible'].push({ task, resolve, reject });
+  });
+  const drain = async () => {
+    if (queue.running) return;
+    queue.running = true;
+    try {
+      await loadProviderRateStates();
+      while (queue.visible.length || queue.prefetch.length) {
+        // Wait before choosing the next job so newly visible work can overtake prefetch.
+        const waitMs = Math.max(0, queue.nextRequestAt - Date.now());
+        if (waitMs && !(providerRateStates.get(key)?.cooldownUntil > Date.now())) {
+          await new Promise(resolve => setTimeout(resolve, waitMs));
+        }
+        const entry = queue.visible.shift() || queue.prefetch.shift();
+        try {
+          const state = providerRateStates.get(key);
+          if (state?.cooldownUntil > Date.now()) {
+            throw createProviderHttpError(connection.provider, state.status, state.detail, state.cooldownUntil - Date.now());
+          }
+          queue.nextRequestAt = Date.now() + PROVIDER_MIN_REQUEST_INTERVAL_MS;
+          entry.resolve(await entry.task());
+        } catch (error) { entry.reject(error); }
+      }
+    } finally { queue.running = false; }
+  };
+  void drain();
+  return result;
+}
+
+function validateAiTestBatch(text, batch, requireAll = true) {
+  let parsed;
+  try { parsed = JSON.parse(String(text).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
+  catch { throw new Error('invalid_batch_response'); }
+  const ids = new Set(batch.items.map(item => item[0]));
+  if (!requireAll) {
+    if (Array.isArray(parsed?.i) && parsed.i.some(item => Array.isArray(item) && ids.has(item[0]) &&
+        typeof item[1] === 'string' && item[1].trim())) return;
+    throw new Error('invalid_batch_response');
+  }
+  if (!Array.isArray(parsed?.i) || parsed.i.length !== ids.size) throw new Error('invalid_batch_response');
+  for (const item of parsed.i) {
+    if (!Array.isArray(item) || !ids.delete(item[0]) || typeof item[1] !== 'string' || !item[1].trim()) {
+      throw new Error('invalid_batch_response');
+    }
+  }
 }
 
 function parseAiBatchPayload(text) {
@@ -360,50 +366,103 @@ async function translateWithOpenAICompatible(
   text,
   sourceLang,
   targetLang,
-  apiKeyOverride = '',
-  requestContext = {}
+  apiKeyOverride,
+  requestContext = {},
+  connectionOverride
 ) {
-  const config = AI_PROVIDER_CONFIG[provider];
-  const apiKey = apiKeyOverride || await getAiApiKey(provider);
-  if (!config || !apiKey) throw new Error('missing_key');
+  const config = await getAiConnection(provider, connectionOverride);
+  const isConnectionTest = apiKeyOverride !== undefined;
+  const apiKey = apiKeyOverride ?? await getAiApiKey(provider, config);
+  if (!apiKey && LasDoscasAI.requiresApiKey(provider, config.baseUrl)) throw new Error('missing_key');
+  await assertAiPermission(config);
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), OPENAI_COMPATIBLE_TRANSLATION_TIMEOUT_MS);
-  try {
-    const headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`
-    };
-    if (provider === 'openrouter') {
-      headers['HTTP-Referer'] = 'https://github.com/lasDoscas';
-      headers['X-Title'] = 'lasDoscas';
+  return queueProviderRequest(config, apiKey, requestContext.priority, async () => {
+    assertAiRequestActive(requestContext);
+    if (!isConnectionTest) await assertCurrentAiConnection(config, apiKey);
+    const controller = new AbortController();
+    const releaseController = trackAiController(requestContext, controller);
+    const timeoutId = setTimeout(() => controller.abort(), OPENAI_COMPATIBLE_TRANSLATION_TIMEOUT_MS);
+    try {
+      const headers = aiHeaders(config, apiKey);
+      if (provider === 'openrouter' && new URL(config.baseUrl).hostname === 'openrouter.ai') {
+        headers['HTTP-Referer'] = 'https://github.com/lasDoscas';
+        headers['X-Title'] = 'lasDoscas';
+      }
+      const isBatch = Boolean(parseAiBatchPayload(text));
+      const requestBody = {
+        model: config.model,
+        messages: [{ role: 'user', content: buildTranslationPrompt(text, sourceLang, targetLang) }],
+        temperature: 0.2,
+        // The serialized-size guard keeps roughly 50-cue batches bounded. Leave enough output room for
+        // the compact id mapping without allowing unbounded provider responses.
+        max_tokens: isBatch ? 4096 : 2048
+      };
+      if (provider === 'bilibiliindextranslate') {
+        requestBody.temperature = 0;
+        requestBody.chat_template_kwargs = { enable_thinking: false };
+      }
+      if (['openai', 'anthropic', 'xai', 'meta', 'mimo'].includes(provider)) delete requestBody.temperature;
+      if (provider === 'openai' || provider === 'mimo') {
+        requestBody.max_completion_tokens = requestBody.max_tokens;
+        delete requestBody.max_tokens;
+      }
+      if (isBatch && config.jsonMode && config.protocol !== 'anthropic') requestBody.response_format = { type: 'json_object' };
+      if (provider === 'groq' && /^openai\/gpt-oss-/.test(config.model)) {
+        requestBody.reasoning_effort = 'low';
+        requestBody.include_reasoning = false;
+      }
+      if (provider === 'deepseek' && /^deepseek-(?:flash|v4)/.test(config.model)) {
+        requestBody.thinking = { type: 'disabled' };
+      }
+      if (provider === 'qwen' && /^(?:qwen3|qwen-plus|qwen-flash)/.test(config.model)) {
+        requestBody.enable_thinking = false;
+      }
+      if (provider === 'mimo' && /^mimo-v2\.6-/.test(config.model)) requestBody.thinking = { type: 'disabled' };
+      if (provider === 'openrouter' && LasDoscasAI.isOfficial(provider, config.baseUrl)) {
+        // Keep free requests on free routes, even if the account has credits.
+        if (config.model.endsWith(':free') || config.model === 'openrouter/free') {
+          requestBody.provider = { max_price: { prompt: 0, completion: 0 } };
+        }
+      }
+      assertAiRequestActive(requestContext);
+      const response = await fetch(`${config.baseUrl}/${config.protocol === 'anthropic' ? 'messages' : 'chat/completions'}`, {
+        method: 'POST',
+        headers,
+        cache: 'no-store',
+        signal: controller.signal,
+        redirect: 'error',
+        body: JSON.stringify(requestBody)
+      });
+      if (!response.ok) {
+        const raw = await response.text().catch(() => '');
+        let data;
+        try { data = JSON.parse(raw); } catch { data = null; }
+        const detail = safeProviderDetail(data?.error || data?.message || '', apiKey, text);
+        throw createProviderHttpError(provider, response.status, detail, parseRetryAfterMs(response, raw));
+      }
+      let data;
+      try { data = await response.json(); } catch { throw new Error('invalid_response'); }
+      if (data?.error) {
+        throw createProviderHttpError(provider, Number(data.error.code) || 502, safeProviderDetail(data.error, apiKey, text));
+      }
+      logAiUsage(provider, text, data, requestContext);
+      assertAiRequestActive(requestContext);
+      if (data?.choices?.[0]?.finish_reason === 'length' || data?.stop_reason === 'max_tokens') throw new Error('truncated_response');
+      const translation = (config.protocol === 'anthropic'
+        ? (data.content || []).filter(part => part.type === 'text').map(part => part.text || '').join('')
+        : String(data?.choices?.[0]?.message?.content || '')).trim();
+      if (!translation) throw new Error(`empty_${provider}_response`);
+      if (isBatch) validateAiTestBatch(translation, parseAiBatchPayload(text), false);
+      return translation;
+    } catch (error) {
+      assertAiRequestActive(requestContext);
+      setProviderCooldown(getProviderRateKey(config, apiKey), error);
+      throw error;
+    } finally {
+      releaseController();
+      clearTimeout(timeoutId);
     }
-    const isBatch = Boolean(parseAiBatchPayload(text));
-    const requestBody = {
-      model: config.model,
-      messages: [{ role: 'user', content: buildTranslationPrompt(text, sourceLang, targetLang) }],
-      temperature: 0.2,
-      // The serialized-size guard keeps roughly 50-cue batches bounded. Leave enough output room for
-      // the compact id mapping without allowing unbounded provider responses.
-      max_tokens: isBatch ? 4096 : 2048
-    };
-    if (isBatch) requestBody.response_format = { type: 'json_object' };
-    const response = await fetch(config.endpoint, {
-      method: 'POST',
-      headers,
-      cache: 'no-store',
-      signal: controller.signal,
-      body: JSON.stringify(requestBody)
-    });
-    if (!response.ok) throw createProviderHttpError(provider, response.status);
-    const data = await response.json();
-    logAiUsage(provider, text, data, requestContext);
-    const translation = String(data?.choices?.[0]?.message?.content || '').trim();
-    if (!translation) throw new Error(`empty_${provider}_response`);
-    return translation;
-  } finally {
-    clearTimeout(timeoutId);
-  }
+  });
 }
 
 async function translateWithGemini(
@@ -411,22 +470,27 @@ async function translateWithGemini(
   sourceLang,
   targetLang,
   apiKeyOverride = '',
-  allowModelFallback = true,
   priority = 'visible',
-  requestContext = {}
+  requestContext = {},
+  connectionOverride
 ) {
-  const apiKey = apiKeyOverride || await getGeminiApiKey();
+  const connection = await getAiConnection('gemini', connectionOverride);
+  const apiKey = apiKeyOverride || await getAiApiKey('gemini', connection);
   if (!apiKey) throw new Error('missing_key');
+  await assertAiPermission(connection);
 
   const batch = parseAiBatchPayload(text);
   const prompt = buildTranslationPrompt(text, sourceLang, targetLang);
 
-  const requestOnce = () => queueGeminiRequest(async (model) => {
+  const requestTask = async (model) => {
+    assertAiRequestActive(requestContext);
+    if (!apiKeyOverride) await assertCurrentAiConnection(connection, apiKey);
     const controller = new AbortController();
+    const releaseController = trackAiController(requestContext, controller);
     const timeoutId = setTimeout(() => controller.abort(), GEMINI_TRANSLATION_TIMEOUT_MS);
     try {
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        `${connection.baseUrl}/models/${encodeURIComponent(model)}:generateContent`,
         {
           method: 'POST',
           headers: {
@@ -435,6 +499,7 @@ async function translateWithGemini(
           },
           cache: 'no-store',
           signal: controller.signal,
+          redirect: 'error',
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
@@ -447,52 +512,41 @@ async function translateWithGemini(
       );
       if (!response.ok) {
         const errorText = await response.text().catch(() => '');
-        const retryAfterMs = response.status === 429
-          ? enterGeminiCooldown(model, response, errorText)
-          : 0;
-        if (response.status === 404) markGeminiModelUnavailable(model);
-        throw createGeminiHttpError(response.status, retryAfterMs);
+        const retryAfterMs = parseRetryAfterMs(response, errorText);
+        const error = createGeminiHttpError(response.status, retryAfterMs);
+        try { error.detail = safeProviderDetail(JSON.parse(errorText)?.error, apiKey, text); } catch { /* No raw HTML in UI. */ }
+        setProviderCooldown(getProviderRateKey(connection, apiKey), error);
+        throw error;
       }
       const data = await response.json();
       logAiUsage('gemini', text, data, requestContext);
+      if (data?.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw new Error('truncated_response');
+      assertAiRequestActive(requestContext);
       const translation = data?.candidates?.[0]?.content?.parts
+        ?.filter((part) => !part.thought)
         ?.map((part) => part.text || '')
         .join('')
         .trim();
       if (!translation) throw new Error('empty_gemini_response');
-      const modelState = getGeminiModelState(model);
-      if (modelState.consecutiveRateLimits || modelState.unavailableUntil) {
-        modelState.consecutiveRateLimits = 0;
-        modelState.cooldownUntil = 0;
-        modelState.unavailableUntil = 0;
-        persistGeminiRateState();
-      }
+      if (batch) validateAiTestBatch(translation, batch, false);
       return translation;
+    } catch (error) {
+      assertAiRequestActive(requestContext);
+      throw error;
     } finally {
+      releaseController();
       clearTimeout(timeoutId);
     }
-  }, priority);
-
-  let lastError = null;
-  const maxAttempts = allowModelFallback ? GEMINI_MODELS.length : 1;
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    try {
-      return await requestOnce();
-    } catch (error) {
-      lastError = error;
-      // Gemini quotas are commonly per model. Cool down the model that
-      // returned 429 and try the next healthy candidate. queueGeminiRequest()
-      // keeps fallback attempts globally paced, so this cannot become a burst.
-      if (error?.status !== 404 && error?.status !== 429) throw error;
-    }
-  }
-  throw lastError || createGeminiHttpError(429);
+  };
+  // Always call the one explicitly selected (or migrated fixed default) model.
+  return queueProviderRequest(connection, apiKey, priority, () => requestTask(connection.model));
 }
 
-function getGeminiTranslation(text, sourceLang, targetLang, priority = 'visible', requestContext = {}) {
+function getGeminiTranslation(text, sourceLang, targetLang, priority = 'visible', requestContext = {}, connection) {
   const isBatch = Boolean(parseAiBatchPayload(text));
   const cacheKey = [
     'gemini',
+    JSON.stringify(connection),
     String(sourceLang || '').toLowerCase(),
     String(targetLang || '').toLowerCase(),
     text
@@ -503,15 +557,16 @@ function getGeminiTranslation(text, sourceLang, targetLang, priority = 'visible'
       return Promise.resolve({ translation: cachedTranslation, cached: true });
     }
   }
-  if (geminiInflightTranslations.has(cacheKey)) return geminiInflightTranslations.get(cacheKey);
+  const inflightKey = `${cacheKey}\u0000${requestContext.sessionKey || ''}`;
+  if (geminiInflightTranslations.has(inflightKey)) return geminiInflightTranslations.get(inflightKey);
 
-  const request = translateWithGemini(text, sourceLang, targetLang, '', true, priority, requestContext)
+  const request = translateWithGemini(text, sourceLang, targetLang, '', priority, requestContext, connection)
     .then((translation) => {
       if (!isBatch) cacheTranslation(cacheKey, translation, text.length);
       return { translation, cached: false };
     })
-    .finally(() => geminiInflightTranslations.delete(cacheKey));
-  geminiInflightTranslations.set(cacheKey, request);
+    .finally(() => geminiInflightTranslations.delete(inflightKey));
+  geminiInflightTranslations.set(inflightKey, request);
   return request;
 }
 
@@ -523,35 +578,44 @@ function getAiTranslation(
   priority = 'visible',
   requestContext = {}
 ) {
-  return getAiProvider().then((storedProvider) => {
+  return getAiProvider().then(async (storedProvider) => {
     const provider = String(providerOverride || storedProvider || 'gemini').toLowerCase();
-    if (provider === 'gemini') {
-      return getGeminiTranslation(text, sourceLang, targetLang, priority, requestContext).then((result) => ({
-        translation: result.translation,
-        source: provider,
-        cached: result.cached
-      }));
-    }
-    if (!AI_PROVIDER_CONFIG[provider]) throw new Error('unsupported_provider');
-    const isBatch = Boolean(parseAiBatchPayload(text));
-
-    const cacheKey = [
-      provider,
-      String(sourceLang || '').toLowerCase(),
-      String(targetLang || '').toLowerCase(),
-      text
-    ].join('\u0000');
-    if (!isBatch) {
-      const cachedTranslation = getCachedTranslation(cacheKey);
-      if (cachedTranslation !== null) {
-        return { translation: cachedTranslation, source: provider, cached: true };
+    const connection = await getAiConnection(provider);
+    const fingerprint = LasDoscasAI.fingerprint(provider, { aiConnections: { [provider]: connection } });
+    if (requestContext.connectionFingerprint && requestContext.connectionFingerprint !== fingerprint) throw new Error('stale_configuration');
+    try {
+      if (provider === 'gemini') {
+        const result = await getGeminiTranslation(text, sourceLang, targetLang, priority, requestContext, connection);
+        publishAiDiagnostic(provider, connection, { ok: true });
+        return { translation: result.translation, source: provider, cached: result.cached };
       }
+      if (!AI_PROVIDER_CONFIG[provider]) throw new Error('unsupported_provider');
+      const isBatch = Boolean(parseAiBatchPayload(text));
+
+      const cacheKey = [
+        provider,
+        fingerprint,
+        String(sourceLang || '').toLowerCase(),
+        String(targetLang || '').toLowerCase(),
+        text
+      ].join('\u0000');
+      if (!isBatch) {
+        const cachedTranslation = getCachedTranslation(cacheKey);
+        if (cachedTranslation !== null) {
+          publishAiDiagnostic(provider, connection, { ok: true });
+          return { translation: cachedTranslation, source: provider, cached: true };
+        }
+      }
+      return await translateWithOpenAICompatible(provider, text, sourceLang, targetLang, undefined, requestContext, connection)
+        .then((translation) => {
+          publishAiDiagnostic(provider, connection, { ok: true });
+          if (!isBatch) cacheTranslation(cacheKey, translation, text.length);
+          return { translation, source: provider, cached: false };
+        });
+    } catch (error) {
+      publishAiDiagnostic(provider, connection, { ok: false, ...describeAiError(error) });
+      throw error;
     }
-    return translateWithOpenAICompatible(provider, text, sourceLang, targetLang, '', requestContext)
-      .then((translation) => {
-        if (!isBatch) cacheTranslation(cacheKey, translation, text.length);
-        return { translation, source: provider, cached: false };
-      });
   });
 }
 
@@ -582,6 +646,16 @@ function cacheTranslation(cacheKey, translation, sourceLength) {
 }
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === 'cancel_ai_requests') {
+    const key = aiSessionKey(sender, request.aiSessionId);
+    if (key) {
+      cancelledAiSessions.add(key);
+      if (cancelledAiSessions.size > 1000) cancelledAiSessions.delete(cancelledAiSessions.values().next().value);
+      activeAiControllers.get(key)?.forEach(controller => controller.abort());
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
   // 1. 接收来自 popup.js 的关闭 iframe 指令 (需放在最上方)
   if (request.action === "close_popup_iframe") {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
@@ -622,12 +696,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       request.lang || 'zh-CN',
       provider,
       priority,
-      { requestKind: request.requestKind || (isSubtitleRequest ? 'subtitle' : 'unknown'), priority }
+      { requestKind: request.requestKind || (isSubtitleRequest ? 'subtitle' : 'unknown'), priority,
+        connectionFingerprint: request.connectionFingerprint || '', sessionKey: aiSessionKey(sender, request.aiSessionId) }
     )
       .then((result) => sendResponse(result))
       .catch((error) => {
         console.info('lasDoscas: AI 翻译未完成，将按设置决定是否回退。', error.message);
-        sendResponse({ translation: '', source: '', error: error.message });
+        sendResponse({ translation: '', source: '', error: error.message, ...describeAiError(error) });
       });
     return true;
   }
@@ -737,36 +812,34 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     const provider = request.action === 'test_gemini_key'
       ? 'gemini'
       : String(request.provider || '').toLowerCase();
-    if (!AI_PROVIDER_CONFIG[provider]) {
+    if (!Object.hasOwn(AI_PROVIDER_CONFIG, provider)) {
       sendResponse({ ok: false, code: 'unsupported_provider' });
       return false;
     }
     const apiKey = String(request.apiKey || '').trim();
-    if (!apiKey) {
-      sendResponse({ ok: false, code: 'missing_key' });
-      return false;
-    }
 
-    // A valid key can have no quota on the preferred model while another
-    // configured Gemini model remains usable. Test the same fallback chain as
-    // real subtitle requests so the result reflects actual availability.
+    // Test only the selected model, using the same subtitle mapping as playback.
     const testContext = { requestKind: 'key-test', priority: 'visible' };
-    const testRequest = provider === 'gemini'
-      ? translateWithGemini('Hello', 'en', 'es', apiKey, true, 'visible', testContext)
-      : translateWithOpenAICompatible(provider, 'Hello', 'en', 'es', apiKey, testContext);
+    const testText = AI_BATCH_PAYLOAD_PREFIX + JSON.stringify({
+      c: ['A short conversation at home.'],
+      i: [[0, 'The room is bright.'], [1, 'There is a chair by the window.']]
+    });
+    let testedConnection;
+    const testRequest = getAiConnection(provider, request.connection).then(async (connection) => {
+      testedConnection = connection;
+      if (!apiKey && LasDoscasAI.requiresApiKey(provider, connection.baseUrl)) throw new Error('missing_key');
+      const translation = provider === 'gemini'
+        ? await translateWithGemini(testText, 'en', 'es', apiKey, 'visible', testContext, connection)
+        : await translateWithOpenAICompatible(provider, testText, 'en', 'es', apiKey, testContext, connection);
+      validateAiTestBatch(translation, parseAiBatchPayload(testText));
+    });
     testRequest.then(() => {
+      publishAiDiagnostic(provider, testedConnection, { ok: true });
       sendResponse({ ok: true });
     }).catch((error) => {
-      const httpStatus = Number(error?.status || String(error?.message || '').match(/(?:gemini|groq|openrouter)_http_(\d+)/)?.[1] || 0);
-      let code = error?.name === 'AbortError' ? 'timeout' : 'request_failed';
-      if (httpStatus === 401 || httpStatus === 403) code = 'invalid_key';
-      else if (httpStatus === 429) code = 'rate_limited';
-      else if (!httpStatus && code !== 'timeout') code = 'network_error';
-      sendResponse({
-        ok: false,
-        code,
-        status: httpStatus || undefined
-      });
+      const result = { ok: false, ...describeAiError(error) };
+      publishAiDiagnostic(provider, testedConnection, result);
+      sendResponse(result);
     });
     return true;
   }

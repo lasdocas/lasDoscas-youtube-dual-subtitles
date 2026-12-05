@@ -1,0 +1,33 @@
+{
+  "videoId": "OT9Zcwqb20c",
+  "description": "English ASR excerpt, 6:50–7:22. Original event/word times and text; confidence/style fields omitted.",
+  "events": [
+    {"tStartMs":410160,"dDurationMs":4319,"segs":[{"utf8":"material"},{"utf8":" of","tOffsetMs":560},{"utf8":" different","tOffsetMs":800},{"utf8":" densities?","tOffsetMs":1039},{"utf8":" What's","tOffsetMs":1759}]},
+    {"tStartMs":412150,"dDurationMs":2329,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":412160,"dDurationMs":5200,"segs":[{"utf8":"it"},{"utf8":" made","tOffsetMs":159},{"utf8":" of?","tOffsetMs":319},{"utf8":" What's","tOffsetMs":560},{"utf8":" the","tOffsetMs":720},{"utf8":" core","tOffsetMs":879},{"utf8":" made","tOffsetMs":1120},{"utf8":" of?","tOffsetMs":1280}]},
+    {"tStartMs":414469,"dDurationMs":2891,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":414479,"dDurationMs":4720,"segs":[{"utf8":"Geoysicists"},{"utf8":" love","tOffsetMs":1280},{"utf8":" that.","tOffsetMs":1601},{"utf8":" [music]","tOffsetMs":2105},{"utf8":" Realizing","tOffsetMs":2401}]},
+    {"tStartMs":417350,"dDurationMs":1849,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":417360,"dDurationMs":4559,"segs":[{"utf8":"they"},{"utf8":" could","tOffsetMs":240},{"utf8":" detach","tOffsetMs":320},{"utf8":" from","tOffsetMs":720},{"utf8":" the","tOffsetMs":880},{"utf8":" third","tOffsetMs":1040},{"utf8":" stage","tOffsetMs":1279}]},
+    {"tStartMs":419189,"dDurationMs":2730,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":419199,"dDurationMs":4881,"segs":[{"utf8":"in"},{"utf8":" just","tOffsetMs":400},{"utf8":" the","tOffsetMs":641},{"utf8":" right","tOffsetMs":881},{"utf8":" way","tOffsetMs":1120},{"utf8":" to","tOffsetMs":1840},{"utf8":" ensure","tOffsetMs":2161},{"utf8":" that","tOffsetMs":2481}]},
+    {"tStartMs":421909,"dDurationMs":2171,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":421919,"dDurationMs":5201,"segs":[{"utf8":"that"},{"utf8":" third","tOffsetMs":321},{"utf8":" stage","tOffsetMs":560},{"utf8":" would","tOffsetMs":961},{"utf8":" collide","tOffsetMs":1361},{"utf8":" with","tOffsetMs":1761},{"utf8":" the","tOffsetMs":2000}]},
+    {"tStartMs":424070,"dDurationMs":3050,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":424080,"dDurationMs":5679,"segs":[{"utf8":"moon,"},{"utf8":" that","tOffsetMs":640},{"utf8":" would","tOffsetMs":959},{"utf8":" send","tOffsetMs":1200},{"utf8":" a","tOffsetMs":1920},{"utf8":" wave","tOffsetMs":2239},{"utf8":" through","tOffsetMs":2559},{"utf8":" the","tOffsetMs":2880}]},
+    {"tStartMs":427110,"dDurationMs":2649,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":427120,"dDurationMs":5680,"segs":[{"utf8":"moon"},{"utf8":" that","tOffsetMs":560},{"utf8":" the","tOffsetMs":880},{"utf8":" moon","tOffsetMs":1040},{"utf8":" quake","tOffsetMs":1440},{"utf8":" detectors","tOffsetMs":1760},{"utf8":" would","tOffsetMs":2400}]},
+    {"tStartMs":429749,"dDurationMs":3051,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":429759,"dDurationMs":4880,"segs":[{"utf8":"then"},{"utf8":" be","tOffsetMs":241},{"utf8":" able","tOffsetMs":401},{"utf8":" to","tOffsetMs":720},{"utf8":" measure.","tOffsetMs":961},{"utf8":" And","tOffsetMs":2000},{"utf8":" because","tOffsetMs":2560}]},
+    {"tStartMs":432790,"dDurationMs":1849,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":432800,"dDurationMs":4799,"segs":[{"utf8":"among"},{"utf8":" the","tOffsetMs":320},{"utf8":" scientific","tOffsetMs":560},{"utf8":" instruments","tOffsetMs":1119},{"utf8":" [music]","tOffsetMs":1469}]},
+    {"tStartMs":434629,"dDurationMs":2970,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":434639,"dDurationMs":4960,"segs":[{"utf8":"left"},{"utf8":" on","tOffsetMs":321},{"utf8":" the","tOffsetMs":481},{"utf8":" moon","tOffsetMs":641},{"utf8":" by","tOffsetMs":801},{"utf8":" previous","tOffsetMs":1361},{"utf8":" missions,","tOffsetMs":1761},{"utf8":" a","tOffsetMs":2721}]},
+    {"tStartMs":437589,"dDurationMs":2010,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":437599,"dDurationMs":4720,"segs":[{"utf8":"little"},{"utf8":" moonquake","tOffsetMs":320},{"utf8":" detector","tOffsetMs":880},{"utf8":" was","tOffsetMs":1440},{"utf8":" among","tOffsetMs":1681}]},
+    {"tStartMs":439589,"dDurationMs":2730,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":439599,"dDurationMs":4801,"segs":[{"utf8":"them."},{"utf8":" So","tOffsetMs":641},{"utf8":" this","tOffsetMs":880},{"utf8":" became","tOffsetMs":1121},{"utf8":" routine","tOffsetMs":1440},{"utf8":" to","tOffsetMs":1921},{"utf8":" slam","tOffsetMs":2241},{"utf8":" the","tOffsetMs":2481}]},
+    {"tStartMs":442309,"dDurationMs":2091,"segs":[{"utf8":"\n"}]},
+    {"tStartMs":442319,"dDurationMs":3521,"segs":[{"utf8":"third"},{"utf8":" stage","tOffsetMs":160},{"utf8":" into","tOffsetMs":481},{"utf8":" the","tOffsetMs":720},{"utf8":" moon.","tOffsetMs":880},{"utf8":" [music]","tOffsetMs":1121},{"utf8":" And","tOffsetMs":1440}]}
+  ]
+}

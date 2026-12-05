@@ -1,6 +1,6 @@
 # Privacy Policy for lasDoscas - YouTube™ Dual Subtitles
 
-Last updated: 2026-08-11
+Last updated: 2026-12-05
 
 ## 1. Overview
 
@@ -11,11 +11,12 @@ lasDoscas provides synchronized bilingual subtitles on YouTube. The extension do
 The extension uses Chrome's storage APIs to store:
 
 - Subtitle display, language, appearance, and other extension preferences.
-- AI provider, enablement, fallback, and rate-limit settings.
+- AI provider, API base URL, model, JSON mode, enablement, fallback, and rate-limit settings.
+- Sanitized connection diagnostics (such as an HTTP status and provider error message), retained for the browser session when session storage is available.
 - Source captions and translation results cached by video, caption track, language, and translation provider to reduce repeated requests.
 - User-provided AI API keys.
 
-AI API keys are stored in browser session storage by default. A key is stored persistently in local browser storage only when the user enables the “Remember key” option. Users can remove a selected provider's key through the extension settings.
+AI API keys are stored in browser session storage by default. A key is stored persistently in local browser storage only when the user enables the “Remember key” option for that provider. Users can remove a selected provider's key through the extension settings.
 
 This locally stored data is not sent to the extension developer.
 
@@ -23,13 +24,30 @@ This locally stored data is not sent to the extension developer.
 
 When standard translation is needed and a translated YouTube caption track is unavailable, the extension may send caption text and the target language to the Google Translate service.
 
-When the user explicitly enables optional AI enhancement, the extension sends the caption text, up to three nearby captions used as translation context, the source and target languages, and the user's API key directly to the selected provider:
+When the user explicitly enables optional AI enhancement, the extension sends the caption text, up to three nearby captions used as translation context, the source and target languages, and, when required, the user's API key directly to the selected provider:
 
-- Google Gemini
+- Anthropic - Claude
+- OpenAI - ChatGPT
+- Google - Gemini
+- SpaceXAI - Grok
+- Meta - Muse
+- Deepseek
+- Alibaba - Qwen
+- Xiaomi - Mimo
+- Bilibili - Index-Translate
 - Groq
 - OpenRouter
+- A user-configured compatible API endpoint
 
-The API key is used to authenticate requests with the selected provider. It is not sent to YouTube or to the extension developer.
+The settings page does not request or cache model directories or live prices. Official model, endpoint, API key and pricing links open documentation in a new tab when clicked; the extension does not attach the API key to these links.
+
+The connection test sends two fixed example subtitles and their context to the configured endpoint and verifies the returned translation IDs. A provider may charge for this request.
+
+The official Bilibili - Index-Translate public API currently accepts requests without an API key. If you supply a key, the extension uses it only for the configured API base URL. Keys authenticate requests with the selected provider and are bound to that address. The extension does not follow redirects for AI requests.
+
+For custom API domains, the extension requests access to the specific HTTPS origin when the user applies or tests the configuration. Other domains listed as optional permissions are not granted automatically.
+
+If you configure the official Index-Translate local proxy, the extension requests access to the loopback host when you test or apply the profile. Subtitle requests go to the proxy running on your device, which forwards them to Bilibili.
 
 When OpenRouter is selected, submitted data may also be processed by the underlying model provider used by OpenRouter. Translation and AI providers may process or retain request data according to their own terms and privacy policies.
 

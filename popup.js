@@ -27,7 +27,9 @@ const hasSessionStorage = Boolean(chrome.storage.session);
 const aiSessionStorage = chrome.storage.session || chrome.storage.local;
 const aiDefaultSettings = {
   aiEnabled: false,
-  aiProvider: 'gemini',
+  aiPanelExpanded: null,
+  aiProvider: 'bilibiliindextranslate',
+  aiConnections: {},
   aiRememberKey: false,
   aiFallback: true,
   aiApiKeyConfigured: false
@@ -36,11 +38,10 @@ let aiSettings = { ...aiDefaultSettings };
 let aiKeyValue = '';
 let aiStatusKey = 'aiNotConfigured';
 let aiStatusType = '';
-const AI_KEY_STORAGE_FIELDS = {
-  gemini: 'aiGeminiApiKey',
-  groq: 'aiGroqApiKey',
-  openrouter: 'aiOpenRouterApiKey'
-};
+let aiStatusDetail = '';
+let aiKeyBaseUrl = '';
+let aiConnectionLoadSequence = 0;
+const AI_KEY_STORAGE_FIELDS = Object.fromEntries(Object.entries(LasDoscasAI.providers).map(([id, config]) => [id, config.keyField]));
 function getAiKeyStorageField(provider = aiSettings.aiProvider) {
   return AI_KEY_STORAGE_FIELDS[provider] || AI_KEY_STORAGE_FIELDS.gemini;
 }
@@ -67,7 +68,8 @@ const i18nDict = {
     fsBgOpacityLabel: '背景透明度',
     aiSection: 'AI 增强',
     aiProvider: '服务商',
-    aiGemini: 'Google Gemini',
+    aiGemini: 'Google - Gemini',
+    aiIndexTranslate: 'Bilibili - Index-Translate',
     aiGroq: 'Groq',
     aiOpenRouter: 'OpenRouter',
     aiApiKey: 'API Key',
@@ -78,17 +80,19 @@ const i18nDict = {
     aiRememberKey: '关闭浏览器后仍保留 Key',
     aiFallback: 'AI 不可用时使用标准翻译',
     aiTest: '测试连接',
-    aiClear: '清除 Key',
-    aiApply: '应用 Key',
+    aiClear: '清除',
+    aiApply: '应用设置',
     aiShow: '显示',
     aiHide: '隐藏',
     aiNotConfigured: '未配置',
+    aiNoKeyRequired: '当前无需 API Key，可留空',
+    aiIndexTranslateBlocked: 'Bilibili 拒绝了请求。若正在直连，可按 Base URL 旁的说明配置官方本地代理',
     aiConfigured: '已配置',
     aiConfiguredSession: '已配置：正在使用本次浏览器会话保存的 Key',
     aiConfiguredDevice: '已配置：正在使用此设备保存的 Key',
     aiTesting: '测试中…',
-    aiTestSuccess: '连接成功，Key 可用',
-    aiApplied: 'Key 已应用，AI 增强已开启',
+    aiTestSuccess: '连接成功，字幕批量格式验证通过',
+    aiApplied: '设置已应用，AI 增强已开启',
     aiMissingKey: '请先输入 API Key',
     aiInvalidKey: 'Key 无效或没有访问权限',
     aiRateLimited: '服务商返回 429：额度已用完或暂时限流',
@@ -96,6 +100,24 @@ const i18nDict = {
     aiTimeout: '连接超时，请检查网络或代理设置',
     aiExtensionError: '扩展后台未响应，请在 chrome://extensions 重新加载扩展',
     aiRequestFailed: '连接失败',
+    aiCustom: "自定义兼容接口",
+    aiBaseUrlHint: "填写接口根路径；兼容接口会自动补全 /chat/completions。修改地址后需重新输入 Key。",
+    aiRegionHint: "Qwen 默认使用北京地域。其他地域或工作空间请填写控制台提供的 Base URL，并使用对应地域的 Key。",
+    aiModel: "模型 ID",
+    aiResetConnection: "恢复服务商默认配置",
+    aiJsonMode: "使用 JSON 输出模式（接口不支持时可关闭）",
+    aiInsufficientCredits: "余额或消费额度不足，请检查服务商账户",
+    aiAccessDenied: "访问被拒绝，请检查模型权限、地域、预算或内容限制",
+    aiModelUnavailable: "模型不存在、已停用或当前账户不可用",
+    aiInvalidRequest: "服务商拒绝了请求参数，请检查模型和 JSON 模式",
+    aiServiceUnavailable: "模型服务暂时不可用，请稍后重试",
+    aiInvalidResponse: "服务商未返回有效的文本结果",
+    aiInvalidBatchResponse: "字幕批量格式验证失败，译文 ID 缺失、重复或格式不正确",
+    aiTruncatedResponse: "模型输出被截断，请更换模型或减小字幕批次",
+    aiInvalidBaseUrl: "请填写有效的 HTTPS Base URL，不含密钥、查询参数或片段",
+    aiInvalidModel: "请选择模型或填写有效的模型 ID",
+    aiPermissionRequired: "尚未获得该接口地址的访问权限",
+    aiRetryAfter: "秒后可重试",
     resetBtn: '重置'
   },
   'en': {
@@ -114,7 +136,8 @@ const i18nDict = {
     fsBgOpacityLabel: 'Background opacity',
     aiSection: 'AI enhancement',
     aiProvider: 'Provider',
-    aiGemini: 'Google Gemini',
+    aiGemini: 'Google - Gemini',
+    aiIndexTranslate: 'Bilibili - Index-Translate',
     aiGroq: 'Groq',
     aiOpenRouter: 'OpenRouter',
     aiApiKey: 'API key',
@@ -125,16 +148,18 @@ const i18nDict = {
     aiRememberKey: 'Keep the key after closing the browser',
     aiFallback: 'Use standard translation if AI is unavailable',
     aiTest: 'Test connection',
-    aiClear: 'Clear key',
-    aiApply: 'Apply key',
+    aiClear: 'Clear',
+    aiApply: 'Apply settings',
     aiShow: 'Show',
     aiHide: 'Hide',
     aiNotConfigured: 'Not configured',
+    aiNoKeyRequired: 'Optional. No key currently required',
+    aiIndexTranslateBlocked: 'Bilibili rejected the request. For direct connections, see the Base URL guide for the official local proxy',
     aiConfigured: 'Configured',
     aiConfiguredSession: 'Configured: using the key saved for this browser session',
     aiConfiguredDevice: 'Configured: using the key saved on this device',
     aiTesting: 'Testing…',
-    aiTestSuccess: 'Connected, key is valid',
+    aiTestSuccess: 'Connected; subtitle batch format verified',
     aiApplied: 'Key applied; AI enhancement is on',
     aiMissingKey: 'Enter an API key first',
     aiInvalidKey: 'Invalid key or access denied',
@@ -143,6 +168,24 @@ const i18nDict = {
     aiTimeout: 'Connection timed out; check your network or proxy',
     aiExtensionError: 'Extension background did not respond; reload it at chrome://extensions',
     aiRequestFailed: 'Connection failed',
+    aiCustom: "Custom compatible API",
+    aiBaseUrlHint: "Enter the API base path; compatible APIs append /chat/completions automatically. Enter a key again after changing the address.",
+    aiRegionHint: "Qwen defaults to Beijing. For another region or workspace, use the Base URL and matching regional key from your console.",
+    aiModel: "Model ID",
+    aiResetConnection: "Restore provider defaults",
+    aiJsonMode: "Use JSON output mode (turn off if unsupported)",
+    aiInsufficientCredits: "Insufficient credits or spending allowance; check your provider account",
+    aiAccessDenied: "Access denied; check model access, region, budget, or content restrictions",
+    aiModelUnavailable: "Model not found, retired, or unavailable to this account",
+    aiInvalidRequest: "Provider rejected request parameters; check model and JSON mode",
+    aiServiceUnavailable: "Model service is temporarily unavailable; try again later",
+    aiInvalidResponse: "Provider did not return a valid text result",
+    aiInvalidBatchResponse: "Subtitle batch validation failed: missing, duplicate, or invalid translation IDs",
+    aiTruncatedResponse: "Model output was truncated; use another model or a smaller subtitle batch",
+    aiInvalidBaseUrl: "Enter a valid HTTPS Base URL without credentials, query parameters, or fragments",
+    aiInvalidModel: "Enter a valid model ID (Gemini may be left empty for automatic selection)",
+    aiPermissionRequired: "Access to this API address has not been granted",
+    aiRetryAfter: "seconds until retry",
     resetBtn: 'Reset'
   },
   'es': {
@@ -161,7 +204,8 @@ const i18nDict = {
     fsBgOpacityLabel: 'Opacidad del fondo',
     aiSection: 'Mejora con IA',
     aiProvider: 'Proveedor',
-    aiGemini: 'Google Gemini',
+    aiGemini: 'Google - Gemini',
+    aiIndexTranslate: 'Bilibili - Index-Translate',
     aiGroq: 'Groq',
     aiOpenRouter: 'OpenRouter',
     aiApiKey: 'Clave API',
@@ -172,16 +216,18 @@ const i18nDict = {
     aiRememberKey: 'Conservar la clave al cerrar el navegador',
     aiFallback: 'Usar traducción estándar si la IA no está disponible',
     aiTest: 'Probar conexión',
-    aiClear: 'Borrar clave',
-    aiApply: 'Aplicar clave',
+    aiClear: 'Borrar',
+    aiApply: 'Aplicar ajustes',
     aiShow: 'Mostrar',
     aiHide: 'Ocultar',
     aiNotConfigured: 'Sin configurar',
+    aiNoKeyRequired: 'Opcional. Por ahora no se requiere clave',
+    aiIndexTranslateBlocked: 'Bilibili rechazó la solicitud. Si usas conexión directa, consulta la guía del proxy local junto a Base URL',
     aiConfigured: 'Configurada',
     aiConfiguredSession: 'Configurada: usando la clave guardada para esta sesión',
     aiConfiguredDevice: 'Configurada: usando la clave guardada en este dispositivo',
     aiTesting: 'Probando…',
-    aiTestSuccess: 'Conectado, clave válida',
+    aiTestSuccess: 'Conectado; formato de subtítulos validado',
     aiApplied: 'Clave aplicada; la mejora con IA está activa',
     aiMissingKey: 'Introduce primero una clave API',
     aiInvalidKey: 'Clave no válida o acceso denegado',
@@ -190,6 +236,24 @@ const i18nDict = {
     aiTimeout: 'La conexión agotó el tiempo; revisa tu red o proxy',
     aiExtensionError: 'El fondo de la extensión no respondió; recárgala en chrome://extensions',
     aiRequestFailed: 'Falló la conexión',
+    aiCustom: "API compatible personalizada",
+    aiBaseUrlHint: "Introduce la ruta base; se añade /chat/completions automáticamente en las API compatibles. Vuelve a introducir la clave al cambiar la dirección.",
+    aiRegionHint: "Qwen usa Pekín por defecto. Para otra región o espacio de trabajo, usa la Base URL y la clave regional de tu consola.",
+    aiModel: "ID del modelo",
+    aiResetConnection: "Restaurar valores del proveedor",
+    aiJsonMode: "Usar salida JSON (desactivar si no es compatible)",
+    aiInsufficientCredits: "Saldo o presupuesto insuficiente; revisa la cuenta del proveedor",
+    aiAccessDenied: "Acceso denegado; revisa permisos, región, presupuesto o restricciones de contenido",
+    aiModelUnavailable: "Modelo inexistente, retirado o no disponible para esta cuenta",
+    aiInvalidRequest: "El proveedor rechazó los parámetros; revisa el modelo y el modo JSON",
+    aiServiceUnavailable: "El servicio del modelo no está disponible temporalmente",
+    aiInvalidResponse: "El proveedor no devolvió un resultado de texto válido",
+    aiInvalidBatchResponse: "Falló la validación de subtítulos: identificadores ausentes, duplicados o no válidos",
+    aiTruncatedResponse: "La salida se truncó; usa otro modelo o un lote menor",
+    aiInvalidBaseUrl: "Introduce una Base URL HTTPS válida sin credenciales, consultas ni fragmentos",
+    aiInvalidModel: "Introduce un ID de modelo válido (Gemini puede dejarse vacío)",
+    aiPermissionRequired: "No se ha concedido acceso a esta dirección de API",
+    aiRetryAfter: "segundos para reintentar",
     resetBtn: 'Restablecer'
   }
 };
@@ -290,75 +354,160 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (changes.aiLastDiagnostic && (areaName === 'session' || !hasSessionStorage)) {
+    showAiDiagnostic(changes.aiLastDiagnostic.newValue);
+  }
   if (areaName !== 'local' || !changes.aiEnabled) return;
   aiSettings.aiEnabled = Boolean(changes.aiEnabled.newValue);
-  const enabled = document.getElementById('aiEnabled');
-  const details = document.getElementById('aiSettingsArea');
-  if (enabled) enabled.checked = aiSettings.aiEnabled;
-  if (details) details.open = aiSettings.aiEnabled;
 });
 
 function loadAiSettings() {
+  // Discard directory metadata left by versions with the retired model picker.
+  chrome.storage.local.remove('aiModelCatalogs');
   const fields = Object.keys(aiDefaultSettings);
-  chrome.storage.local.get([...fields, ...Object.values(AI_KEY_STORAGE_FIELDS)], (localData) => {
+  chrome.storage.local.get(fields, (localData) => {
     fields.forEach((field) => {
       if (localData[field] !== undefined) aiSettings[field] = localData[field];
     });
-
-    aiSessionStorage.get(Object.values(AI_KEY_STORAGE_FIELDS), (sessionData) => {
-      const keyField = getAiKeyStorageField(aiSettings.aiProvider);
-      const rememberedKey = String(localData[keyField] || '').trim();
-      const sessionKey = String(sessionData[keyField] || '').trim();
-      aiKeyValue = aiSettings.aiRememberKey ? rememberedKey : sessionKey;
-      aiSettings.aiApiKeyConfigured = Boolean(aiKeyValue);
-      aiStatusKey = aiKeyValue
-        ? (aiSettings.aiRememberKey ? 'aiConfiguredDevice' : 'aiConfiguredSession')
-        : 'aiNotConfigured';
-      applyAiSettingsToUI();
-      bindAiEvents();
-    });
+    if (!Object.hasOwn(LasDoscasAI.providers, aiSettings.aiProvider)) aiSettings.aiProvider = 'bilibiliindextranslate';
+    aiSettings.aiRememberKey = aiSettings.aiConnections?.[aiSettings.aiProvider]?.rememberKey ?? aiSettings.aiRememberKey;
+    applyAiSettingsToUI();
+    bindAiEvents();
+    loadSelectedAiKey();
   });
 }
 
 function applyAiSettingsToUI() {
-  document.getElementById('aiEnabled').checked = Boolean(aiSettings.aiEnabled);
   document.getElementById('aiProvider').value = aiSettings.aiProvider;
   document.getElementById('aiRememberKey').checked = Boolean(aiSettings.aiRememberKey);
   document.getElementById('aiFallback').checked = Boolean(aiSettings.aiFallback);
+  applyAiConnectionToUI();
   const keyInput = document.getElementById('aiApiKey');
   keyInput.value = '';
   updateAiKeyStorageUI();
-  setAiStatus(aiStatusKey, aiStatusType);
+  setAiStatus(aiStatusKey, aiStatusType, aiStatusDetail);
 }
 
 function updateAiKeyStorageUI() {
   const dict = i18nDict[currentUiLang] || i18nDict.en;
   const keyInput = document.getElementById('aiApiKey');
-  const storageHint = document.querySelector('.ai-storage-hint');
+  const baseUrl = document.getElementById('aiBaseUrl').value;
+  const requiresKey = LasDoscasAI.requiresApiKey(aiSettings.aiProvider, baseUrl);
   if (keyInput) {
     keyInput.placeholder = aiKeyValue
       ? dict.aiSavedKeyPlaceholder
-      : dict.aiKeyPlaceholder;
+      : dict[requiresKey ? 'aiKeyPlaceholder' : 'aiNoKeyRequired'];
   }
-  if (storageHint) {
-    storageHint.textContent = aiSettings.aiRememberKey
-      ? dict.aiStorageRememberedHint
-      : dict.aiStorageHint;
-  }
+
 }
 
-function setAiStatus(messageKey, type = '') {
+function setAiStatus(messageKey, type = '', detail = '') {
   aiStatusKey = messageKey;
   aiStatusType = type;
+  aiStatusDetail = detail;
   const status = document.getElementById('aiStatus');
   const dict = i18nDict[currentUiLang] || i18nDict.en;
-  status.textContent = dict[messageKey] || '';
+  status.textContent = (dict[messageKey] || '') + (detail ? ` — ${detail}` : '');
   status.className = `ai-status${type ? ` ${type}` : ''}`;
 }
 
-function saveAiSettings(changes) {
+function updateAiPanelToggleUI() {
+  const dict = i18nDict[currentUiLang] || i18nDict.en;
+  const toggle = document.getElementById('aiPanelToggle');
+  const expanded = document.getElementById('aiSettingsArea').open;
+  toggle.checked = expanded;
+  toggle.setAttribute('aria-label', dict.aiPanelToggleLabel);
+  toggle.setAttribute('aria-expanded', String(expanded));
+}
+
+function saveAiSettings(changes, onComplete) {
   Object.assign(aiSettings, changes);
-  chrome.storage.local.set(changes);
+  chrome.storage.local.set(changes, onComplete);
+}
+
+function applyAiConnectionToUI() {
+  const preset = LasDoscasAI.providers[aiSettings.aiProvider];
+  const saved = aiSettings.aiConnections?.[aiSettings.aiProvider] || {};
+  document.getElementById('aiBaseUrl').value = saved.baseUrl ?? preset.baseUrl;
+  document.getElementById('aiModel').value = preset.protocol === 'gemini' ? saved.model || preset.model : saved.model ?? preset.model;
+  document.getElementById('aiModel').placeholder = preset.model;
+  document.getElementById('aiJsonMode').checked = (saved.jsonMode ?? preset.jsonMode) !== false;
+  updateAiKeyStorageUI();
+  updateAiJsonModeAvailability();
+  renderAiConnectionHelp();
+}
+
+function updateAiJsonModeAvailability() {
+  const protocol = LasDoscasAI.providers[aiSettings.aiProvider].protocol;
+  const option = document.getElementById('aiJsonMode');
+  const row = document.getElementById('aiJsonModeRow');
+  row.hidden = false;
+  option.disabled = protocol !== 'chat';
+  row.setAttribute('aria-disabled', String(option.disabled));
+  // Gemini handles structured output natively; Claude has no equivalent toggle.
+  if (option.disabled) option.checked = protocol === 'gemini';
+}
+
+function readAiConnection() {
+  return LasDoscasAI.connection(aiSettings.aiProvider, aiSettings, {
+    baseUrl: document.getElementById('aiBaseUrl').value,
+    model: document.getElementById('aiModel').value,
+    jsonMode: document.getElementById('aiJsonMode').checked,
+    rememberKey: document.getElementById('aiRememberKey').checked
+  });
+}
+
+function loadSelectedAiKey() {
+  const sequence = ++aiConnectionLoadSequence;
+  const provider = aiSettings.aiProvider;
+  const field = getAiKeyStorageField(provider);
+  const binding = `${field}BaseUrl`;
+  let baseUrl;
+  try { baseUrl = LasDoscasAI.normalizeBaseUrl(document.getElementById('aiBaseUrl').value, provider); } catch { baseUrl = ''; }
+  aiKeyValue = '';
+  aiKeyBaseUrl = baseUrl;
+  document.getElementById('aiApiKey').value = '';
+  document.getElementById('aiApiKey').type = 'password';
+  document.getElementById('aiToggleKey').textContent = (i18nDict[currentUiLang] || i18nDict.en).aiShow;
+  chrome.storage.local.get([field, binding], (localData) => {
+    aiSessionStorage.get([field, binding, 'aiLastDiagnostic'], (sessionData) => {
+      if (sequence !== aiConnectionLoadSequence || provider !== aiSettings.aiProvider) return;
+      const data = aiSettings.aiRememberKey ? localData : sessionData;
+      if (baseUrl && LasDoscasAI.keyMatchesBaseUrl(provider, baseUrl, data[binding])) aiKeyValue = String(data[field] || '').trim();
+      aiSettings.aiApiKeyConfigured = Boolean(aiKeyValue);
+      updateAiKeyStorageUI();
+      const requiresKey = LasDoscasAI.requiresApiKey(provider, baseUrl);
+      setAiStatus(aiKeyValue ? (aiSettings.aiRememberKey ? 'aiConfiguredDevice' : 'aiConfiguredSession')
+        : requiresKey ? 'aiNotConfigured' : 'aiNoKeyRequired');
+      showAiDiagnostic(sessionData.aiLastDiagnostic);
+    });
+  });
+}
+
+function showAiDiagnostic(result) {
+  if (!result || result.provider !== aiSettings.aiProvider) return;
+  if (result.connection && result.connection !== LasDoscasAI.fingerprint(aiSettings.aiProvider, aiSettings)) return;
+  if (result.ok) {
+    if (aiStatusType === 'error') {
+      const requiresKey = LasDoscasAI.requiresApiKey(aiSettings.aiProvider, document.getElementById('aiBaseUrl').value);
+      setAiStatus(requiresKey ? 'aiConfigured' : 'aiNoKeyRequired');
+    }
+    return;
+  }
+  const keys = {
+    missing_key: 'aiMissingKey', invalid_key: 'aiInvalidKey', rate_limited: 'aiRateLimited',
+    network_error: 'aiNetworkError', timeout: 'aiTimeout', insufficient_credits: 'aiInsufficientCredits',
+    access_denied: 'aiAccessDenied', model_unavailable: 'aiModelUnavailable', invalid_request: 'aiInvalidRequest',
+    bilibili_browser_blocked: 'aiIndexTranslateBlocked',
+    service_unavailable: 'aiServiceUnavailable', invalid_response: 'aiInvalidResponse',
+    invalid_batch_response: 'aiInvalidBatchResponse', truncated_response: 'aiTruncatedResponse',
+    invalid_base_url: 'aiInvalidBaseUrl', invalid_model: 'aiInvalidModel', permission_required: 'aiPermissionRequired'
+  };
+  const dict = i18nDict[currentUiLang] || i18nDict.en;
+  const remaining = result.at ? result.retryAfterMs - (Date.now() - result.at) : result.retryAfterMs;
+  const detail = [result.status ? `HTTP ${result.status}` : '', result.detail || '',
+    remaining > 0 ? `${Math.ceil(remaining / 1000)} ${dict.aiRetryAfter}` : ''].filter(Boolean).join(' · ');
+  setAiStatus(keys[result.code] || 'aiRequestFailed', 'error', detail);
 }
 
 function persistAiKey(onComplete) {
@@ -372,24 +521,30 @@ function persistAiKey(onComplete) {
     if (onComplete) onComplete();
   };
 
-  if (otherStorage !== targetStorage) otherStorage.remove(keyField);
-  if (aiKeyValue) targetStorage.set({ [keyField]: aiKeyValue }, finish);
-  else targetStorage.remove(keyField, finish);
+  // Draft address edits never move an existing key to another destination.
+  let connection;
+  try { connection = readAiConnection(); } catch { finish(); return; }
+  if (!aiKeyValue || aiKeyBaseUrl !== connection.baseUrl) { finish(); return; }
+  const binding = `${keyField}BaseUrl`;
+  if (otherStorage !== targetStorage) otherStorage.remove([keyField, binding]);
+  targetStorage.set({ [keyField]: aiKeyValue, [binding]: connection.baseUrl }, finish);
 }
 
 function bindAiEvents() {
   const details = document.getElementById('aiSettingsArea');
-  const summary = details.querySelector('.ai-summary');
-  const enabled = document.getElementById('aiEnabled');
-  const enabledSwitch = enabled.closest('.switch');
+  const panelToggle = document.getElementById('aiPanelToggle');
+  const panelSwitch = panelToggle.closest('.switch');
+  const summary = details.querySelector('summary');
   const keyInput = document.getElementById('aiApiKey');
   const toggleKey = document.getElementById('aiToggleKey');
   const rememberKey = document.getElementById('aiRememberKey');
   const fallback = document.getElementById('aiFallback');
   const testButton = document.getElementById('aiTestConnection');
   const applyButton = document.getElementById('aiApplyKey');
+  const stopButton = document.getElementById('aiStopUsing');
   const providerSelect = document.getElementById('aiProvider');
   const scrollArea = document.getElementById('settingsScrollArea');
+  let pendingFinish = null;
 
   const updateAiExpansionLayout = () => {
     document.body.classList.toggle('ai-expanded', details.open);
@@ -408,43 +563,73 @@ function bindAiEvents() {
       });
     });
   };
-  details.open = enabled.checked;
+  details.open = aiSettings.aiPanelExpanded ?? aiSettings.aiEnabled;
+  updateAiPanelToggleUI();
+  details.addEventListener('toggle', () => {
+    saveAiSettings({ aiPanelExpanded: details.open });
+    updateAiPanelToggleUI();
+    updateAiExpansionLayout();
+  });
+  updateAiExpansionLayout();
+
   summary.addEventListener('click', (event) => {
     if (!event.target.closest('.switch')) event.preventDefault();
   });
-  details.addEventListener('toggle', updateAiExpansionLayout);
-  updateAiExpansionLayout();
-
-  enabledSwitch.addEventListener('click', (event) => event.stopPropagation());
-  enabled.addEventListener('change', () => {
-    saveAiSettings({ aiEnabled: enabled.checked });
-    details.open = enabled.checked;
+  panelSwitch.addEventListener('click', (event) => event.stopPropagation());
+  panelToggle.addEventListener('change', () => {
+    details.open = panelToggle.checked;
+  });
+  stopButton.addEventListener('click', () => {
+    ++aiConnectionLoadSequence;
+    pendingFinish?.();
+    saveAiSettings({ aiEnabled: false });
+    setAiStatus('aiStopped');
   });
 
   providerSelect.addEventListener('change', () => {
-    persistAiKey();
     aiSettings.aiProvider = providerSelect.value;
-    const keyField = getAiKeyStorageField();
-    chrome.storage.local.get(keyField, (localData) => {
-      aiSessionStorage.get(keyField, (sessionData) => {
-        aiKeyValue = aiSettings.aiRememberKey
-          ? String(localData[keyField] || '').trim()
-          : String(sessionData[keyField] || '').trim();
-        aiSettings.aiApiKeyConfigured = Boolean(aiKeyValue);
-        saveAiSettings({ aiProvider: aiSettings.aiProvider });
-        keyInput.value = '';
-        updateAiKeyStorageUI();
-        setAiStatus(aiKeyValue ? (aiSettings.aiRememberKey ? 'aiConfiguredDevice' : 'aiConfiguredSession') : 'aiNotConfigured');
-      });
-    });
+    aiSettings.aiRememberKey = aiSettings.aiConnections?.[aiSettings.aiProvider]?.rememberKey ?? aiSettings.aiRememberKey;
+    document.getElementById('aiRememberKey').checked = aiSettings.aiRememberKey;
+    applyAiConnectionToUI();
+    loadSelectedAiKey();
+  });
+
+  document.getElementById('aiBaseUrl').addEventListener('change', () => {
+    ++aiConnectionLoadSequence;
+    let baseUrl;
+    try { baseUrl = LasDoscasAI.normalizeBaseUrl(document.getElementById('aiBaseUrl').value, aiSettings.aiProvider); } catch { baseUrl = ''; }
+    if (baseUrl !== aiKeyBaseUrl) {
+      aiKeyValue = '';
+      keyInput.value = '';
+      aiKeyBaseUrl = baseUrl;
+      const requiresKey = LasDoscasAI.requiresApiKey(aiSettings.aiProvider, baseUrl);
+      setAiStatus(requiresKey ? 'aiMissingKey' : 'aiNoKeyRequired');
+    }
+    updateAiKeyStorageUI();
+    renderAiConnectionHelp();
+  });
+  document.getElementById('aiResetConnection').addEventListener('click', () => {
+    const preset = LasDoscasAI.providers[aiSettings.aiProvider];
+    const keepDraftKey = aiKeyBaseUrl === preset.baseUrl;
+    ++aiConnectionLoadSequence;
+    document.getElementById('aiBaseUrl').value = preset.baseUrl;
+    document.getElementById('aiModel').value = preset.model;
+    document.getElementById('aiJsonMode').checked = preset.jsonMode;
+    updateAiJsonModeAvailability();
+    renderAiConnectionHelp();
+    if (keepDraftKey) setAiStatus('aiDraftChanged');
+    else loadSelectedAiKey();
   });
 
   keyInput.addEventListener('input', () => {
+    ++aiConnectionLoadSequence;
+    try { aiKeyBaseUrl = LasDoscasAI.normalizeBaseUrl(document.getElementById('aiBaseUrl').value, aiSettings.aiProvider); } catch { aiKeyBaseUrl = ''; }
     aiKeyValue = keyInput.value.trim();
     updateAiKeyStorageUI();
-    setAiStatus(aiKeyValue ? 'aiConfigured' : 'aiNotConfigured');
+    const requiresKey = LasDoscasAI.requiresApiKey(aiSettings.aiProvider, aiKeyBaseUrl);
+    setAiStatus(aiKeyValue ? 'aiConfigured' : requiresKey ? 'aiNotConfigured' : 'aiNoKeyRequired');
+    renderAiConnectionHelp();
   });
-  keyInput.addEventListener('change', () => persistAiKey());
 
   toggleKey.addEventListener('click', () => {
     const show = keyInput.type === 'password';
@@ -454,7 +639,11 @@ function bindAiEvents() {
   });
 
   rememberKey.addEventListener('change', () => {
-    saveAiSettings({ aiRememberKey: rememberKey.checked });
+    const provider = aiSettings.aiProvider;
+    const saved = aiSettings.aiConnections?.[provider] || {};
+    saveAiSettings({ aiRememberKey: rememberKey.checked, aiConnections: {
+      ...aiSettings.aiConnections, [provider]: { ...saved, rememberKey: rememberKey.checked }
+    } });
     persistAiKey();
     updateAiKeyStorageUI();
     if (aiKeyValue) {
@@ -471,64 +660,88 @@ function bindAiEvents() {
     keyInput.value = '';
     keyInput.type = 'password';
     const keyField = getAiKeyStorageField();
-    chrome.storage.local.remove(keyField);
-    aiSessionStorage.remove(keyField);
+    ++aiConnectionLoadSequence;
+    chrome.storage.local.remove([keyField, `${keyField}BaseUrl`]);
+    aiSessionStorage.remove([keyField, `${keyField}BaseUrl`]);
     updateAiKeyStorageUI();
-    setAiStatus('aiNotConfigured');
+    const requiresKey = LasDoscasAI.requiresApiKey(aiSettings.aiProvider, document.getElementById('aiBaseUrl').value);
+    setAiStatus(requiresKey ? 'aiNotConfigured' : 'aiNoKeyRequired');
+    renderAiConnectionHelp();
   });
 
-  applyButton.addEventListener('click', () => {
-    if (!aiKeyValue) {
+  const runConnectionAction = (testOnly) => {
+    let connection;
+    try { connection = readAiConnection(); }
+    catch (error) { showAiDiagnostic({ provider: aiSettings.aiProvider, code: error.message }); return; }
+    const provider = aiSettings.aiProvider;
+    if (LasDoscasAI.requiresApiKey(provider, connection.baseUrl) &&
+        (!aiKeyValue || aiKeyBaseUrl !== connection.baseUrl)) {
       setAiStatus('aiMissingKey', 'error');
       keyInput.focus();
       return;
     }
-
-    applyButton.disabled = true;
-    persistAiKey(() => {
-      applyButton.disabled = false;
-      enabled.checked = true;
-      details.open = true;
-      saveAiSettings({ aiEnabled: true });
-      setAiStatus('aiApplied', 'success');
-    });
-  });
-
-  testButton.addEventListener('click', () => {
-    if (!aiKeyValue) {
-      setAiStatus('aiMissingKey', 'error');
-      keyInput.focus();
-      return;
-    }
-
-    persistAiKey();
-    testButton.disabled = true;
-    setAiStatus('aiTesting');
-    chrome.runtime.sendMessage({ action: 'test_ai_key', provider: aiSettings.aiProvider, apiKey: aiKeyValue }, (response) => {
-      testButton.disabled = false;
-      if (chrome.runtime.lastError) {
-        setAiStatus('aiExtensionError', 'error');
+    const operation = ++aiConnectionLoadSequence;
+    const controls = [testButton, applyButton, providerSelect, keyInput, rememberKey, toggleKey,
+      document.getElementById('aiClearKey'),
+      document.getElementById('aiBaseUrl'), document.getElementById('aiModel'),
+      document.getElementById('aiJsonMode'), document.getElementById('aiResetConnection')];
+    controls.forEach(control => { control.disabled = true; });
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      pendingFinish = null;
+      controls.forEach(control => { control.disabled = false; });
+      updateAiJsonModeAvailability();
+    };
+    pendingFinish = finish;
+    // Called directly from the button gesture; request only this endpoint's origin.
+    chrome.permissions.request({ origins: [LasDoscasAI.hostPermission(connection.baseUrl)] }, (granted) => {
+      if (operation !== aiConnectionLoadSequence) { finish(); return; }
+      if (chrome.runtime.lastError || !granted) {
+        finish();
+        showAiDiagnostic({ provider, code: 'permission_required' });
         return;
       }
-      if (response?.ok) {
-        setAiStatus('aiTestSuccess', 'success');
+      if (testOnly) {
+        setAiStatus('aiTesting');
+        const apiKey = aiKeyBaseUrl === connection.baseUrl ? aiKeyValue : '';
+        chrome.runtime.sendMessage({ action: 'test_ai_key', provider, apiKey, connection }, (response) => {
+          finish();
+          if (operation !== aiConnectionLoadSequence) return;
+          if (chrome.runtime.lastError) { setAiStatus('aiExtensionError', 'error'); return; }
+          if (response?.ok) setAiStatus('aiTestSuccess', 'success');
+          else showAiDiagnostic({ ...response, provider });
+        });
         return;
       }
-      const errorKeys = {
-        missing_key: 'aiMissingKey',
-        invalid_key: 'aiInvalidKey',
-        rate_limited: 'aiRateLimited',
-        network_error: 'aiNetworkError',
-        timeout: 'aiTimeout'
-      };
-      const statusSuffix = response?.status ? ` (${response.status})` : '';
-      setAiStatus(errorKeys[response?.code] || 'aiRequestFailed', 'error');
-      if (statusSuffix) {
-        const status = document.getElementById('aiStatus');
-        status.textContent += statusSuffix;
-      }
+      persistAiKey(() => {
+        if (operation !== aiConnectionLoadSequence) { finish(); return; }
+        const changes = {
+          aiProvider: provider,
+          aiConnections: { ...aiSettings.aiConnections, [provider]: connection },
+          aiRememberKey: connection.rememberKey,
+          aiEnabled: true
+        };
+        saveAiSettings(changes, () => {
+          finish();
+          if (operation !== aiConnectionLoadSequence) return;
+          setAiStatus('aiApplied', 'success');
+        });
+      });
     });
-  });
+  };
+  applyButton.addEventListener('click', () => runConnectionAction(false));
+  testButton.addEventListener('click', () => runConnectionAction(true));
+  const invalidateTest = () => {
+    ++aiConnectionLoadSequence;
+    setAiStatus('aiDraftChanged');
+    renderAiConnectionHelp();
+  };
+  document.getElementById('aiModel').addEventListener('input', invalidateTest);
+  document.getElementById('aiJsonMode').addEventListener('change', invalidateTest);
+  bindAiHelpEvents();
+
 }
 
 function updateCCAvailabilityUI(ccAvailable) {
@@ -667,8 +880,14 @@ function applyI18n(lang) {
     if (dict[key]) el.setAttribute('placeholder', dict[key]);
   });
 
-  if (document.getElementById('aiStatus')) setAiStatus(aiStatusKey, aiStatusType);
+  if (document.getElementById('aiStatus')) setAiStatus(aiStatusKey, aiStatusType, aiStatusDetail);
+  if (document.getElementById('aiPanelToggle')) updateAiPanelToggleUI();
   if (document.getElementById('aiApiKey')) updateAiKeyStorageUI();
+  if (typeof renderAiConnectionHelp === 'function') renderAiConnectionHelp();
+  document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+    const label = dict[el.getAttribute('data-i18n-aria')];
+    if (label) el.setAttribute('aria-label', label);
+  });
   const keyToggle = document.getElementById('aiToggleKey');
   if (keyToggle) {
     keyToggle.textContent = (document.getElementById('aiApiKey')?.type === 'text')

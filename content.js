@@ -226,6 +226,7 @@ const AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
 const AI_BATCH_RETRY_CUE_LIMIT = 8;
 const AI_TRANSLATION_RETRY_COOLDOWN_MS = 30 * 1000;
 const AI_BATCH_PAYLOAD_PREFIX = 'LASDOSCAS_BATCH_V2\n';
+const SUBTITLE_CACHE_VERSION = 3;
 const SUBTITLE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SUBTITLE_CACHE_MAX_CUES = 2500;
 const SUBTITLE_CACHE_SAVE_DEBOUNCE_MS = 1200;
@@ -292,6 +293,10 @@ const inflightAiTranslations = new Map();
 const pendingRealtimeAiTranslations = new Map();
 const settledAiTranslations = new Set();
 const failedAiTranslations = new Map();
+const aiTranslationAttempts = new Map();
+const AI_MAX_ATTEMPTS_PER_CUE = 2;
+let aiPlaybackSequence = 0;
+let aiPlaybackSession = `${Date.now()}-0`;
 const queuedAiTranslations = new Set();
 const aiTranslationStates = new Map();
 const aiTranslationOrigins = new Map();
@@ -310,7 +315,7 @@ let currentVideoMetadata = { videoId: '', title: '', publishDate: '' };
 let preloadedTranslations = new Map();
 let translationSources = new Map();
 function isAiTranslationSource(source) {
-  return source === 'gemini' || source === 'groq' || source === 'openrouter';
+  return Object.hasOwn(LasDoscasAI.providers, source);
 }
 function getNextAiIndicatorSessionState(currentState, requestedState) {
   if (currentState === 'enhanced' || requestedState === 'enhanced') return 'enhanced';
@@ -426,11 +431,13 @@ function getSubtitleCacheKey() {
   const trackKey = String(currentTrackKey || '').trim();
   const language = String(currentSettings.lang || '').toLowerCase();
   const provider = currentSettings.aiEnabled ? String(currentSettings.aiProvider || 'gemini') : 'standard';
+  const identity = trackKey + (currentSettings.aiEnabled
+    ? `|${LasDoscasAI.fingerprint(provider, currentSettings)}` : '');
   if (!videoId || !trackKey || !language) return '';
   // Keep storage keys compact even when YouTube's baseUrl is long.
   let hash = 5381;
-  for (let index = 0; index < trackKey.length; index += 1) {
-    hash = ((hash * 33) ^ trackKey.charCodeAt(index)) >>> 0;
+  for (let index = 0; index < identity.length; index += 1) {
+    hash = ((hash * 33) ^ identity.charCodeAt(index)) >>> 0;
   }
   return `lasdoscasSubtitleCache:${videoId}:${hash.toString(16)}:${language}:${provider}`;
 }
@@ -441,7 +448,10 @@ function loadSubtitleTranslationCache() {
   subtitleCacheLoadPromise = new Promise((resolve) => {
     chrome.storage.local.get(cacheKey, (data) => {
       const entry = data?.[cacheKey];
-      if (!entry || Number(entry.expiresAt) <= Date.now() || typeof entry.translations !== 'object') {
+      // Earlier caches may contain translations assembled from adjacent cues.
+      if (!entry || entry.version !== SUBTITLE_CACHE_VERSION ||
+          Number(entry.expiresAt) <= Date.now() || !entry.translations ||
+          typeof entry.translations !== 'object') {
         resolve(false);
         return;
       }
@@ -475,7 +485,7 @@ function scheduleSubtitleTranslationCacheSave() {
       count += 1;
     });
     chrome.storage.local.set({
-      [cacheKey]: { version: 1, expiresAt: Date.now() + SUBTITLE_CACHE_TTL_MS, translations, sources }
+      [cacheKey]: { version: SUBTITLE_CACHE_VERSION, expiresAt: Date.now() + SUBTITLE_CACHE_TTL_MS, translations, sources }
     });
   }, SUBTITLE_CACHE_SAVE_DEBOUNCE_MS);
 }
@@ -499,7 +509,8 @@ let currentSettings = {
   fsBgStyle: 'none',
   fsBgOpacity: '75',
   aiEnabled: false,
-  aiProvider: 'gemini',
+  aiProvider: 'bilibiliindextranslate',
+  aiConnections: {},
   aiFallback: true,
   uiLang: getDefaultUiLang()
 };
@@ -552,12 +563,14 @@ try {
       }
     }
 
+    if (changes.showTrans && !currentSettings.showTrans) resetAiTranslationScheduling();
     if (changes.showTrans && trackMode === TRACK_MODE.FILE_READY) {
       pendingFileCueIndex = -1;
       renderedFileCueIndex = -1;
       renderFileCue();
     }
-    if (changes.lang || changes.enabled || changes.aiEnabled || changes.aiProvider || changes.aiFallback) {
+    if (changes.lang || changes.enabled || changes.aiEnabled || changes.aiProvider || changes.aiFallback || changes.aiConnections ||
+        changedKeys.some(key => /ApiKey(?:BaseUrl)?$/.test(key))) {
       lastText = ""; 
       lastMatchedSource = "";
       lastAiIndicatorSource = "";
@@ -889,7 +902,7 @@ async function copyCurrentSubtitle(event) {
   const copyFullDetails = Boolean(event.shiftKey || isShiftPressed);
   const copyText = copyFullDetails
     ? buildFullCopyText(sourceSubtitle)
-    : buildTimestampedSubtitle(sourceSubtitle);
+    : sourceSubtitle;
   try {
     await writeTextToClipboard(copyText);
     showCopySuccess(button);
@@ -1707,7 +1720,8 @@ function isLikelyFalsePeriodBoundary(sentenceText, fullText, boundaryEndIndex) {
   const terminalMatch = sentence.match(/([.!?。！？…؟۔।॥]+)["'”’」』）)\]}】]*$/);
   if (!terminalMatch || terminalMatch[1] !== '.') return false;
 
-  const nextText = fullText.slice(boundaryEndIndex).trimStart();
+  const nextText = fullText.slice(boundaryEndIndex)
+    .replace(/^(?:\s*\[[^\]]+\]\s*)+/u, '').trimStart();
   if (!nextText) return false;
   const periodIndex = sentence.lastIndexOf('.');
   const beforePeriod = sentence.slice(0, periodIndex);
@@ -1759,6 +1773,22 @@ function splitCompletedCaptionSentences(text, languageCode = currentSourceLang) 
       });
     }
   }
+
+  // ICU can treat a lowercase sound label as a continuation of the previous
+  // sentence ("that. [music] Realizing"). Keep the original text and offsets,
+  // but explicitly consider punctuation before a label as a boundary too.
+  const boundaryEnds = new Set(segments.map((segment) => segment.endIndex));
+  const annotationBoundary = /[.!?。！？…؟۔।॥]+["'”’」』）)\]}】]*(?=\s*\[[^\]]+\])/gu;
+  let annotationMatch;
+  while ((annotationMatch = annotationBoundary.exec(normalized))) {
+    boundaryEnds.add(annotationMatch.index + annotationMatch[0].length);
+  }
+  let segmentStart = 0;
+  segments = [...boundaryEnds].sort((a, b) => a - b).map((endIndex) => {
+    const segment = { text: normalized.slice(segmentStart, endIndex), endIndex };
+    segmentStart = endIndex;
+    return segment;
+  });
 
   const completed = [];
   let consumedEndIndex = 0;
@@ -1896,7 +1926,16 @@ function splitCaptionIntoDisplayParts(text, languageCode, requestedPartCount, bo
   return parts.length ? parts : [normalized];
 }
 
-function buildBilingualDisplayParts(sourceText, translation, cueDuration = Infinity) {
+function getCaptionTimeAtOffset(timingSpans, offset) {
+  const span = timingSpans.find((entry) => entry.endIndex > offset) || timingSpans[timingSpans.length - 1];
+  if (!span) return null;
+  const progress = Math.max(0, Math.min(1,
+    (offset - span.startIndex) / Math.max(1, span.endIndex - span.startIndex)
+  ));
+  return span.start + (span.end - span.start) * progress;
+}
+
+function buildBilingualDisplayParts(sourceText, translation, cueDuration = Infinity, timingSpans = []) {
   const sourcePartCount = getCaptionDisplayPartCount(sourceText, currentSourceLang);
   const sourcePartCapacity = getCaptionDisplayPartCapacity(sourceText, currentSourceLang);
   const translationPartCapacity = translation
@@ -1905,11 +1944,15 @@ function buildBilingualDisplayParts(sourceText, translation, cueDuration = Infin
   const durationPartCapacity = Number.isFinite(cueDuration)
     ? Math.max(1, Math.floor(cueDuration / DISPLAY_MIN_PART_DURATION_SECONDS))
     : DISPLAY_MAX_PARTS;
+  // A malformed short interval must not force an entire paragraph onto one
+  // screen. Keep the length guard even when minimum dwell time is impossible.
+  const readablePartCount = Math.ceil(normalizeCaptionText(sourceText).length /
+    getCaptionDisplayMaxChars(currentSourceLang));
   const partCount = Math.min(
     DISPLAY_MAX_PARTS,
     sourcePartCount,
     sourcePartCapacity,
-    durationPartCapacity
+    Math.max(durationPartCapacity, readablePartCount)
   );
   const sourceStrongRatios = getStrongCaptionBoundaryRatios(sourceText, currentSourceLang);
   const translationStrongRatios = translation
@@ -1948,14 +1991,29 @@ function buildBilingualDisplayParts(sourceText, translation, cueDuration = Infin
       })
     : Array(partCount).fill('');
 
-  return Array.from({ length: partCount }, (_, index) => ({
-    source: sourceParts[index] || '',
-    translation: translationParts[index] || ''
-  }));
+  let sourceOffset = 0;
+  return Array.from({ length: partCount }, (_, index) => {
+    const part = { source: sourceParts[index] || '', translation: translationParts[index] || '' };
+    const partOffset = sourceText.indexOf(part.source, sourceOffset);
+    if (partOffset >= 0) {
+      const start = getCaptionTimeAtOffset(timingSpans, partOffset);
+      if (start !== null) part.start = start;
+      sourceOffset = partOffset + part.source.length;
+    }
+    return part;
+  });
 }
 
 function getDisplayPartIndex(cue, displayParts, playbackTime) {
   if (displayParts.length <= 1 || cue.end <= cue.start) return 0;
+  if (displayParts.every((part) => Number.isFinite(part.start))) {
+    // Recorded word times take precedence over character-length estimates and
+    // minimum dwell time, including after seeking or a late translation.
+    for (let index = displayParts.length - 1; index > 0; index -= 1) {
+      if (playbackTime >= displayParts[index].start) return index;
+    }
+    return 0;
+  }
   const progress = Math.max(0, Math.min(1, (playbackTime - cue.start) / (cue.end - cue.start)));
   const cueDuration = cue.end - cue.start;
   const elapsed = progress * cueDuration;
@@ -1964,12 +2022,13 @@ function getDisplayPartIndex(cue, displayParts, playbackTime) {
 
   let consumedLength = 0;
   let previousBoundaryTime = 0;
+  const minimumDwell = Math.min(DISPLAY_MIN_PART_DURATION_SECONDS, cueDuration / displayParts.length);
   for (let index = 0; index < displayParts.length - 1; index += 1) {
     consumedLength += displayParts[index].source.length;
     const proportionalTime = cueDuration * consumedLength / totalSourceLength;
     const remainingParts = displayParts.length - index - 1;
-    const earliestBoundary = previousBoundaryTime + DISPLAY_MIN_PART_DURATION_SECONDS;
-    const latestBoundary = cueDuration - remainingParts * DISPLAY_MIN_PART_DURATION_SECONDS;
+    const earliestBoundary = previousBoundaryTime + minimumDwell;
+    const latestBoundary = cueDuration - remainingParts * minimumDwell;
     const boundaryTime = Math.min(latestBoundary, Math.max(earliestBoundary, proportionalTime));
     if (elapsed < boundaryTime) return index;
     previousBoundaryTime = boundaryTime;
@@ -2141,6 +2200,10 @@ function sendTranslationRequest(action, text, lang = currentSettings.lang, optio
       resolve({ text: '', source: '' });
       return;
     }
+    const aiSessionId = aiPlaybackSession;
+    if (action === 'translate_ai' && !canRunAiPlayback()) {
+      resolve({ text: '', source: '', error: 'request_cancelled' }); return;
+    }
 
     const finish = (response) => resolve({
       text: response?.translation?.trim() || '',
@@ -2156,8 +2219,14 @@ function sendTranslationRequest(action, text, lang = currentSettings.lang, optio
         lang,
         sourceLang: currentSourceLang,
         priority: options.priority || '',
-        requestKind: options.requestKind || ''
+        requestKind: options.requestKind || '',
+        aiSessionId: action === 'translate_ai' ? aiSessionId : '',
+        connectionFingerprint: action === 'translate_ai'
+          ? LasDoscasAI.fingerprint(currentSettings.aiProvider, currentSettings) : ''
       }, (response) => {
+        if (action === 'translate_ai' && aiSessionId !== aiPlaybackSession) {
+          resolve({ text: '', source: '', error: 'request_cancelled' }); return;
+        }
         if (chrome.runtime.lastError) {
           if (chrome.runtime.lastError.message?.includes('Extension context invalidated')) dieQuietly();
           resolve({ text: '', source: '' });
@@ -2171,6 +2240,39 @@ function sendTranslationRequest(action, text, lang = currentSettings.lang, optio
     }
   });
 }
+
+function canRunAiPlayback() {
+  const video = getPlayerVideoElement();
+  return Boolean(video) && !isOrphaned && currentSettings.enabled && currentSettings.aiEnabled && currentSettings.showTrans &&
+    !document.hidden && !video?.paused && !video?.seeking;
+}
+
+function cancelAiPlaybackRequests() {
+  const oldSession = aiPlaybackSession;
+  aiPlaybackSession = `${Date.now()}-${++aiPlaybackSequence}`;
+  visibleFileAiWindowAnchorCueIndex = -1;
+  autoTranslationAiAnchorCueIndex = -1;
+  autoTranslationWindowAnchor = -1;
+  try {
+    chrome.runtime.sendMessage({ action: 'cancel_ai_requests', aiSessionId: oldSession }, () => {
+      void chrome.runtime.lastError;
+    });
+  } catch { /* Extension context may already be gone on navigation. */ }
+}
+
+// Capture media events because pause/seeking do not bubble. This also covers
+// YouTube replacing its video element without adding listeners to old players.
+['pause', 'seeking'].forEach(type => document.addEventListener(type, event => {
+  if (event.target?.tagName === 'VIDEO' && event.target.closest('#movie_player')) resetAiTranslationScheduling();
+}, true));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) resetAiTranslationScheduling();
+  else if (canRunAiPlayback()) {
+    if (trackMode === TRACK_MODE.FILE_READY) renderFileCue();
+    else flushRealtimeAiBatch();
+  }
+});
+window.addEventListener('pagehide', () => resetAiTranslationScheduling());
 
 function requestTranslation(text, lang = currentSettings.lang) {
   return sendTranslationRequest('translate', text, lang);
@@ -2349,6 +2451,7 @@ function cancelTrackLoad() {
   trackAbortController = null;
   inflightTranslations.clear();
   resetAiTranslationScheduling();
+  aiTranslationAttempts.clear();
   subtitleCacheLoadPromise = null;
   clearTimeout(subtitleCacheSaveTimer);
   subtitleCacheSaveTimer = null;
@@ -2492,10 +2595,14 @@ async function downloadAndParseSubtitles(trackUrl, signal, options = {}) {
       if (!text) return;
       const start = Number(event.tStartMs || 0) / 1000;
       const duration = Number(event.dDurationMs || 0) / 1000;
+      const end = start + Math.max(duration, 0.6);
       cues.push({
         text,
         start,
-        end: Math.max(start + Math.max(duration, 0.6), start + 0.6),
+        end,
+        // Rendering trims overlapping cues below; translation matching needs
+        // the authored boundary rather than that shortened display interval.
+        originalEnd: end,
         eventStartIndex: eventIndex,
         eventEndIndex: eventIndex
       });
@@ -2513,97 +2620,98 @@ async function downloadAndParseSubtitles(trackUrl, signal, options = {}) {
     return cues;
   }
 
+  // Display durations in rolling tracks overlap: they describe how long a
+  // row stays on screen, not when its words were spoken. Retain a character
+  // map to word times through deduplication, sentence splitting and paging.
+  const sourceEvents = data.events.map((event, eventIndex) => ({
+    event,
+    eventIndex,
+    start: Number(event.tStartMs || 0) / 1000,
+    text: Array.isArray(event.segs)
+      ? normalizeCaptionText(event.segs.map((segment) => segment.utf8 || '').join(''))
+      : ''
+  })).filter((entry) => entry.text).sort((a, b) => a.start - b.start);
+
   let buffer = '';
-  let bufferStart = -1;
-  let bufferEnd = -1;
-  let bufferEventStartIndex = -1;
-  let bufferEventEndIndex = -1;
+  let bufferSpans = [];
   let previousEventText = '';
   let previousEventEnd = -1;
+  let lastWordStart = -1;
 
-  const appendCue = (text, start, end, eventStartIndex, eventEndIndex) => {
-    const finalText = normalizeCaptionText(text);
-    if (finalText && start >= 0) {
-      cues.push({
-        text: finalText,
-        start,
-        end: Math.max(end, start + 0.6),
-        eventStartIndex,
-        eventEndIndex
-      });
-    }
+  const sliceSpan = (span, from, to, shift = 0) => {
+    const startIndex = Math.max(from, span.startIndex);
+    const endIndex = Math.min(to, span.endIndex);
+    const length = Math.max(1, span.endIndex - span.startIndex);
+    return {
+      ...span,
+      startIndex: startIndex - shift,
+      endIndex: endIndex - shift,
+      start: span.start + (span.end - span.start) * (startIndex - span.startIndex) / length,
+      end: span.start + (span.end - span.start) * (endIndex - span.startIndex) / length,
+      eventTextStart: span.eventTextStart + startIndex - span.startIndex,
+      eventTextEnd: span.eventTextEnd - (span.endIndex - endIndex)
+    };
   };
 
-  const flushBuffer = () => {
-    appendCue(
-      buffer,
-      bufferStart,
-      Math.max(bufferEnd, bufferStart + 1.2),
-      bufferEventStartIndex,
-      bufferEventEndIndex
-    );
-    buffer = '';
-    bufferStart = -1;
-    bufferEnd = -1;
-    bufferEventStartIndex = -1;
-    bufferEventEndIndex = -1;
+  const emitPrefix = (endIndex = buffer.length) => {
+    const text = normalizeCaptionText(buffer.slice(0, endIndex));
+    const timingSpans = bufferSpans.filter((span) => span.startIndex < text.length)
+      .map((span) => sliceSpan(span, 0, text.length));
+    if (text && timingSpans.length) {
+      const first = timingSpans[0];
+      const last = timingSpans[timingSpans.length - 1];
+      const cue = {
+        text,
+        start: first.start,
+        end: Math.max(last.end, first.start + 0.001),
+        timingSpans,
+        eventStartIndex: first.eventIndex,
+        eventEndIndex: last.eventIndex,
+        translationRangeComplete: first.eventTextStart === 0 && last.eventTextEnd === last.eventTextLength
+      };
+      const previousCue = cues[cues.length - 1];
+      if (previousCue && cue.start <= previousCue.start) {
+        // Coarse/equal timestamps cannot describe two sequential intervals.
+        // Keep both texts together rather than sorting one behind the other.
+        const join = useSpace ? ' ' : '';
+        const shift = previousCue.text.length + join.length;
+        previousCue.text += join + cue.text;
+        previousCue.end = Math.max(previousCue.end, cue.end);
+        previousCue.timingSpans.push(...timingSpans.map((span) => ({
+          ...span, startIndex: span.startIndex + shift, endIndex: span.endIndex + shift
+        })));
+        previousCue.eventEndIndex = cue.eventEndIndex;
+        previousCue.translationRangeComplete = false;
+      } else {
+        cues.push(cue);
+      }
+    }
+    const remainder = normalizeCaptionText(buffer.slice(endIndex));
+    const consumed = buffer.length - remainder.length;
+    bufferSpans = bufferSpans.filter((span) => span.endIndex > consumed)
+      .map((span) => sliceSpan(span, consumed, buffer.length, consumed));
+    buffer = remainder;
+    return consumed;
   };
 
   const flushCompletedSentences = () => {
-    const originalBuffer = normalizeCaptionText(buffer);
-    const { completed, remainder } = splitCompletedCaptionSentences(
-      originalBuffer,
-      currentSourceLang
-    );
-    if (!completed.length || bufferStart < 0) return;
-
-    const originalStart = bufferStart;
-    const originalEnd = Math.max(bufferEnd, originalStart + 0.6);
-    const duration = originalEnd - originalStart;
-    let sentenceStart = originalStart;
-
+    const { completed } = splitCompletedCaptionSentences(buffer, currentSourceLang);
+    let consumed = 0;
     completed.forEach((sentence) => {
-      const boundaryRatio = Math.min(1, sentence.endIndex / Math.max(originalBuffer.length, 1));
-      const sentenceEnd = Math.max(sentenceStart + 0.25, originalStart + duration * boundaryRatio);
-      appendCue(
-        sentence.text,
-        sentenceStart,
-        sentenceEnd,
-        bufferEventStartIndex,
-        bufferEventEndIndex
-      );
-      sentenceStart = sentenceEnd;
+      consumed += emitPrefix(sentence.endIndex - consumed);
     });
-
-    buffer = remainder;
-    if (buffer) {
-      bufferStart = Math.min(sentenceStart, originalEnd);
-      bufferEventStartIndex = bufferEventEndIndex;
-    } else {
-      bufferStart = -1;
-      bufferEnd = -1;
-      bufferEventStartIndex = -1;
-      bufferEventEndIndex = -1;
-    }
   };
 
-  data.events.forEach((event, eventIndex) => {
-    if (!Array.isArray(event.segs)) return;
-    const segmentText = normalizeCaptionText(
-      event.segs.map((segment) => segment.utf8 || '').join('').replace(/\n/g, ' ')
-    );
-    if (!segmentText) return;
-
-    const start = Number(event.tStartMs || 0) / 1000;
-    const duration = Number(event.dDurationMs || 0) / 1000;
-    const end = start + Math.max(duration, 0.6);
-    const gap = bufferEnd >= 0 ? start - bufferEnd : 0;
+  sourceEvents.forEach(({ event, eventIndex, start, text: segmentText }, sourceIndex) => {
+    const end = start + Math.max(Number(event.dDurationMs || 0) / 1000, 0.6);
+    const nextEventStart = sourceEvents[sourceIndex + 1]?.start ?? end;
+    const gap = bufferSpans.length ? start - bufferSpans[bufferSpans.length - 1].end : 0;
     const startsNewSpeaker = event.segs.some((segment) =>
       segment.isSpeakerChange === 1 || /^>>/.test(segment.utf8 || '')
     );
 
     if (buffer && (gap > ASR_STRUCTURAL_GAP_SECONDS || startsNewSpeaker)) {
-      flushBuffer();
+      emitPrefix();
       previousEventText = '';
       previousEventEnd = -1;
     }
@@ -2614,40 +2722,123 @@ async function downloadAndParseSubtitles(trackUrl, signal, options = {}) {
       : segmentText;
     previousEventText = segmentText;
     previousEventEnd = end;
-    if (!textToAppend) {
-      if (buffer) bufferEnd = Math.max(bufferEnd, end);
-      return;
-    }
+    if (!textToAppend) return;
 
-    if (!buffer) {
-      bufferStart = start;
-      bufferEventStartIndex = eventIndex;
-    }
-    bufferEventEndIndex = eventIndex;
-    buffer += `${buffer && useSpace ? ' ' : ''}${textToAppend}`;
-    buffer = normalizeCaptionText(buffer);
-    bufferEnd = Math.max(bufferEnd, end);
+    let rawText = '';
+    const entries = [];
+    event.segs.forEach((segment) => {
+      rawText += segment.utf8 || '';
+      const text = normalizeCaptionText(segment.utf8 || '');
+      if (!text) return;
+      const endIndex = normalizeCaptionText(rawText).length;
+      entries.push({
+        text, startIndex: endIndex - text.length, endIndex,
+        time: Number.isFinite(segment.tOffsetMs) && segment.tOffsetMs >= 0
+          ? start + segment.tOffsetMs / 1000 : null
+      });
+    });
+
+    // Use the next original row as the fallback boundary. Explicit word
+    // offsets are authoritative even when rolling snapshots overlap that row.
+    const latestWordStart = Math.max(start, ...entries.map((entry) => entry.time ?? start));
+    const rowEnd = nextEventStart > latestWordStart
+      ? Math.min(end, nextEventStart) : Math.max(end, latestWordStart + 0.001);
+    const anchors = new Map([[0, start], [segmentText.length, rowEnd]]);
+    entries.forEach((entry) => {
+      if (entry.time !== null) anchors.set(entry.startIndex, entry.time);
+    });
+    let anchorTime = start;
+    const sortedAnchors = [...anchors].sort((a, b) => a[0] - b[0]).map(([offset, time]) => {
+      anchorTime = Math.max(anchorTime, time);
+      return { offset, time: anchorTime };
+    });
+    const timeAtOffset = (offset) => {
+      const index = sortedAnchors.findIndex((anchor) => anchor.offset > offset);
+      if (index < 0) return sortedAnchors[sortedAnchors.length - 1].time;
+      const left = sortedAnchors[Math.max(0, index - 1)];
+      const right = sortedAnchors[index];
+      return left.time + (right.time - left.time) *
+        (offset - left.offset) / Math.max(1, right.offset - left.offset);
+    };
+
+    const deltaStart = segmentText.length - textToAppend.length;
+    const join = buffer && useSpace ? ' ' : '';
+    const shift = buffer.length + join.length - deltaStart;
+    entries.forEach((entry) => {
+      const words = entry.text.matchAll(useSpace ? /\S+/gu : /\S/gu);
+      for (const word of words) {
+        const startIndex = entry.startIndex + word.index;
+        const endIndex = startIndex + word[0].length;
+        if (endIndex <= deltaStart) continue;
+        const keptStart = Math.max(startIndex, deltaStart);
+        const wordStart = Math.max(lastWordStart, timeAtOffset(keptStart));
+        bufferSpans.push({
+          startIndex: keptStart + shift,
+          endIndex: endIndex + shift,
+          start: wordStart,
+          end: Math.max(wordStart, timeAtOffset(endIndex)),
+          eventIndex,
+          eventTextStart: keptStart,
+          eventTextEnd: endIndex,
+          eventTextLength: segmentText.length
+        });
+        lastWordStart = wordStart;
+      }
+    });
+    buffer += join + textToAppend;
     flushCompletedSentences();
 
     const emergencyCharLimit = useSpace
       ? ASR_EMERGENCY_MAX_CHARS
       : ASR_EMERGENCY_MAX_COMPACT_CHARS;
-    const bufferDuration = bufferStart >= 0 ? bufferEnd - bufferStart : 0;
-    if (buffer && (buffer.length >= emergencyCharLimit ||
-        bufferDuration >= ASR_EMERGENCY_MAX_DURATION_SECONDS)) {
-      flushBuffer();
+    while (bufferSpans.length && (buffer.length >= emergencyCharLimit ||
+        bufferSpans[bufferSpans.length - 1].end - bufferSpans[0].start >= ASR_EMERGENCY_MAX_DURATION_SECONDS)) {
+      const eligible = bufferSpans.filter((span) => span.endIndex <= emergencyCharLimit &&
+        span.start < bufferSpans[0].start + ASR_EMERGENCY_MAX_DURATION_SECONDS);
+      emitPrefix(eligible.length
+        ? eligible[eligible.length - 1].endIndex
+        : Math.min(bufferSpans[0].endIndex, emergencyCharLimit));
     }
   });
-  flushBuffer();
+  emitPrefix();
 
-  cues.sort((a, b) => a.start - b.start);
   cues.forEach((cue, index) => {
     const nextCue = cues[index + 1];
-    if (nextCue && cue.end >= nextCue.start) cue.end = Math.max(cue.start + 0.5, nextCue.start - 0.04);
+    if (nextCue && cue.end >= nextCue.start) {
+      // Starts already follow word order. Trim only the display tail, without
+      // imposing a minimum duration that would overlap the following cue.
+      cue.end = nextCue.start - Math.min(0.04, (nextCue.start - cue.start) / 2);
+    }
   });
 
   if (!cues.length) throw new Error('字幕文件没有可显示文本');
   return cues;
+}
+
+function getVerifiedManualTranslationMatches(sourceCues, translatedEvents) {
+  const candidatesByCue = new Map();
+  const candidateUseCounts = new Map();
+  // Allow small timestamp rounding differences only when BOTH boundaries
+  // agree. Mere overlap (or a nearby start) cannot establish text ownership.
+  const boundaryTolerance = 0.12;
+  sourceCues.forEach((cue) => {
+    const originalEnd = cue.originalEnd ?? cue.end;
+    const candidates = translatedEvents.filter(({ start, end, text }) =>
+      text && Math.abs(start - cue.start) <= boundaryTolerance &&
+      Math.abs(end - originalEnd) <= boundaryTolerance
+    );
+    candidatesByCue.set(cue, candidates);
+    candidates.forEach((candidate) => {
+      candidateUseCounts.set(candidate, (candidateUseCounts.get(candidate) || 0) + 1);
+    });
+  });
+
+  const matches = new Map();
+  candidatesByCue.forEach((candidates, cue) => {
+    if (candidates.length !== 1 || candidateUseCounts.get(candidates[0]) !== 1) return;
+    matches.set(cue, candidates[0]);
+  });
+  return matches;
 }
 
 function seedTranslationsFromYouTubeTrack(sourceCues, translatedData, targetLang, rolling = isAutoGenerated) {
@@ -2670,11 +2861,17 @@ function seedTranslationsFromYouTubeTrack(sourceCues, translatedData, targetLang
       : '';
     return { event, index, start, end: start + Math.max(duration, 0.6), text };
   });
+  const manualMatches = rolling
+    ? null
+    : getVerifiedManualTranslationMatches(sourceCues, translatedEvents);
 
   sourceCues.forEach((cue) => {
     if (cue.eventStartIndex < 0 || cue.eventEndIndex < cue.eventStartIndex) return;
     let candidates;
     if (rolling) {
+      // A sentence may start/end inside a source event. Translating the full
+      // event range would then import words from an adjacent sentence.
+      if (cue.translationRangeComplete === false) return;
       const rangeKey = `${cue.eventStartIndex}:${cue.eventEndIndex}`;
       if (sourceEventRangeCounts.get(rangeKey) !== 1) return;
       const translatedAnchor = translatedData.events[cue.eventStartIndex];
@@ -2684,19 +2881,11 @@ function seedTranslationsFromYouTubeTrack(sourceCues, translatedData, targetLang
         index >= cue.eventStartIndex && index <= cue.eventEndIndex
       );
     } else {
-      // Manual tracks may have a different event count/order after YouTube
-      // generates the translated track. Match by cue time overlap first, then
-      // fall back to the nearest translated event within a short tolerance.
-      candidates = translatedEvents.filter(({ start, end, text }) =>
-        text && start < cue.end + 0.12 && end > cue.start - 0.12
-      );
-      if (!candidates.length) {
-        const nearest = translatedEvents
-          .filter(({ text }) => text)
-          .sort((a, b) => Math.abs(a.start - cue.start) - Math.abs(b.start - cue.start))[0];
-        if (!nearest || Math.abs(nearest.start - cue.start) > 1.5) return;
-        candidates = [nearest];
-      }
+      // YouTube can merge or split translated events. Leave ambiguous cues
+      // unmapped so the normal per-cue translation path handles them safely.
+      const match = manualMatches.get(cue);
+      if (!match) return;
+      candidates = [match];
     }
 
     let translatedText = '';
@@ -2917,6 +3106,7 @@ function discardPendingAiPrefetch() {
 }
 
 function resetAiTranslationScheduling() {
+  cancelAiPlaybackRequests();
   discardPendingAiPrefetch();
   if (pendingVisibleAiJob) pendingVisibleAiJob.resolve({ text: '', source: '' });
   activeAiPrefetchJob = null;
@@ -2925,6 +3115,7 @@ function resetAiTranslationScheduling() {
   queuedAiTranslations.clear();
   pendingRealtimeAiTranslations.clear();
   failedAiTranslations.clear();
+  inflightAiTranslations.clear();
   aiIndicatorSessionState = 'standby';
   aiIndicatorSessionOrigin = '';
 }
@@ -3026,7 +3217,7 @@ function flushRealtimeAiBatch(generation = trackLoadGeneration) {
 }
 
 function startAiEnhancement(sourceText, generation = trackLoadGeneration) {
-  if (!sourceText || !currentSettings.aiEnabled || !currentSettings.showTrans ||
+  if (!canRunAiPlayback() || !sourceText || !currentSettings.aiEnabled || !currentSettings.showTrans ||
       generation !== trackLoadGeneration) return null;
   // Downloaded subtitle tracks always have neighboring cues available. They
   // must use startAiBatchEnhancement() so an on-demand miss cannot create a
@@ -3042,6 +3233,7 @@ function startAiEnhancement(sourceText, generation = trackLoadGeneration) {
   }
   if (pendingVisibleAiJob?.requestKey === requestKey) return pendingVisibleAiJob.promise;
   if (settledAiTranslations.has(requestKey)) return null;
+  if ((aiTranslationAttempts.get(requestKey) || 0) >= AI_MAX_ATTEMPTS_PER_CUE) return null;
   if (isAiRetryCoolingDown(requestKey)) return null;
 
   if (pendingAiPrefetchJob?.generation === generation &&
@@ -3111,7 +3303,7 @@ function displayFileCue(cueIndex, translation = '', playbackTime = null, options
   const displayPartsChanged = cue.displayPartsCacheKey !== cacheKey;
   if (displayPartsChanged) {
     cue.displayPartsCacheKey = cacheKey;
-    cue.displayParts = buildBilingualDisplayParts(cue.text, translation, cue.end - cue.start);
+    cue.displayParts = buildBilingualDisplayParts(cue.text, translation, cue.end - cue.start, cue.timingSpans);
   }
   const effectivePlaybackTime = Number.isFinite(playbackTime)
     ? playbackTime
@@ -3146,7 +3338,7 @@ function shouldRefreshVisibleFileAiLookahead(cueIndex, anchorCueIndex) {
 }
 
 function startVisibleFileAiWindow(cueIndex, generation = trackLoadGeneration) {
-  if (!currentSettings.aiEnabled || !currentSettings.showTrans ||
+  if (!canRunAiPlayback() || !currentSettings.aiEnabled || !currentSettings.showTrans ||
       generation !== trackLoadGeneration || cueIndex < 0) return null;
   const visibleText = preloadedSentencesList[cueIndex]?.text;
   const visibleRequestKey = visibleText ? getAiRequestKey(visibleText, generation) : '';
@@ -3154,6 +3346,7 @@ function startVisibleFileAiWindow(cueIndex, generation = trackLoadGeneration) {
     visibleText &&
     !isAiTranslationSource(translationSources.get(visibleText)) &&
     !settledAiTranslations.has(visibleRequestKey) &&
+    (aiTranslationAttempts.get(visibleRequestKey) || 0) < AI_MAX_ATTEMPTS_PER_CUE &&
     !isAiTranslationScheduled(visibleText, generation) &&
     !isAiRetryCoolingDown(visibleRequestKey)
   );
@@ -3376,7 +3569,13 @@ async function translateAiBatchItems(
   priority = 'prefetch',
   allowShortBatch = false
 ) {
-  if (!isAiBatchLargeEnough(texts, allowShortBatch) || generation !== trackLoadGeneration) return [];
+  texts = texts.filter(text => (aiTranslationAttempts.get(getAiRequestKey(text, generation)) || 0) < AI_MAX_ATTEMPTS_PER_CUE);
+  if (!canRunAiPlayback() || !isAiBatchLargeEnough(texts, allowShortBatch) || generation !== trackLoadGeneration) return [];
+  const session = aiPlaybackSession;
+  texts.forEach(text => {
+    const key = getAiRequestKey(text, generation);
+    aiTranslationAttempts.set(key, (aiTranslationAttempts.get(key) || 0) + 1);
+  });
   texts.forEach((sourceText) => setAiTranslationState(sourceText, 'processing'));
 
   const result = await requestAiTranslation(
@@ -3385,6 +3584,7 @@ async function translateAiBatchItems(
     priority,
     allowShortBatch
   ).catch((error) => ({ text: '', source: '', error: error?.message || 'request_failed' }));
+  if (session !== aiPlaybackSession || result?.error === 'request_cancelled') return [];
   if (!result?.text || generation !== trackLoadGeneration || !isAiTranslationSource(result.source)) {
     if (generation === trackLoadGeneration) {
       console.info('lasDoscas: AI subtitle batch did not produce a usable result', {
@@ -3449,7 +3649,7 @@ async function translateAiBatchItems(
 }
 
 function runAiPrefetchJob(job) {
-  if (job.generation !== trackLoadGeneration || isOrphaned || !currentSettings.enabled) {
+  if (job.session !== aiPlaybackSession || job.generation !== trackLoadGeneration || !canRunAiPlayback()) {
     job.resolve([]);
     return job.promise;
   }
@@ -3496,7 +3696,7 @@ function startAiBatchEnhancement(
   generation,
   options = {}
 ) {
-  if (!batch.length || !currentSettings.aiEnabled || generation !== trackLoadGeneration) return null;
+  if (!canRunAiPlayback() || !batch.length || !currentSettings.aiEnabled || generation !== trackLoadGeneration) return null;
 
   const activeTexts = activeAiPrefetchJob?.generation === generation
     ? new Set(activeAiPrefetchJob.texts)
@@ -3512,6 +3712,7 @@ function startAiBatchEnhancement(
         texts.length >= AI_TRANSLATION_BATCH_CUE_LIMIT || nextLength > AI_TRANSLATION_MAX_CHARS ||
         isAiTranslationSource(translationSources.get(sourceText)) ||
         settledAiTranslations.has(requestKey) || isAiRetryCoolingDown(requestKey) ||
+        (aiTranslationAttempts.get(requestKey) || 0) >= AI_MAX_ATTEMPTS_PER_CUE ||
         inflightAiTranslations.has(requestKey) ||
         pendingVisibleAiJob?.requestKey === requestKey ||
         activeTexts.has(sourceText)) continue;
@@ -3536,6 +3737,7 @@ function startAiBatchEnhancement(
   const job = {
     texts,
     generation,
+    session: aiPlaybackSession,
     contextTexts,
     priority: options.priority === 'visible' ? 'visible' : 'prefetch',
     allowShortBatch: Boolean(options.allowShortBatch),
@@ -3680,6 +3882,7 @@ function getPriorityFileTranslationTexts(playhead = getPlayerVideoElement()?.cur
 }
 
 function startResponsiveAiBatches(texts, generation, options = {}) {
+  const session = aiPlaybackSession;
   const visibleCues = texts.slice(0, AI_TRANSLATION_VISIBLE_BATCH_CUE_LIMIT);
   const backgroundCues = texts.slice(
     AI_TRANSLATION_VISIBLE_BATCH_CUE_LIMIT,
@@ -3691,7 +3894,7 @@ function startResponsiveAiBatches(texts, generation, options = {}) {
     preservePending: Boolean(options.preservePending)
   });
   const startBackground = () => {
-    if (generation !== trackLoadGeneration || !currentSettings.aiEnabled) return null;
+    if (session !== aiPlaybackSession || generation !== trackLoadGeneration || !canRunAiPlayback()) return null;
     return startAiBatchEnhancement(backgroundCues, generation, { priority: 'prefetch' });
   };
   if (!visibleRequest) return startBackground();
@@ -3700,10 +3903,14 @@ function startResponsiveAiBatches(texts, generation, options = {}) {
 }
 
 function startInitialFileAiWarmup(generation) {
-  if (!currentSettings.enabled || !currentSettings.aiEnabled ||
+  if (!canRunAiPlayback() || !currentSettings.enabled || !currentSettings.aiEnabled ||
       !currentSettings.showTrans || generation !== trackLoadGeneration) return null;
   const nearestIndex = Math.max(0, findNextCueIndexAtTime(getPlayerVideoElement()?.currentTime || 0));
-  const priorityTexts = getPriorityFileTranslationTexts();
+  const playhead = getPlayerVideoElement()?.currentTime || 0;
+  const windowTexts = new Set(preloadedSentencesList
+    .slice(nearestIndex, nearestIndex + AI_TRANSLATION_BATCH_CUE_LIMIT)
+    .filter(cue => cue.start <= playhead + AI_TRANSLATION_LOOKAHEAD_SECONDS).map(cue => cue.text));
+  const priorityTexts = getPriorityFileTranslationTexts().filter(text => windowTexts.has(text));
   visibleFileAiWindowAnchorCueIndex = nearestIndex;
   return startResponsiveAiBatches(priorityTexts, generation);
 }

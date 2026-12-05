@@ -150,5 +150,5 @@ test('localization catalog loads before the isolated content script', () => {
   const isolatedScripts = manifest.content_scripts.find(
     (entry) => entry.world === 'ISOLATED'
   ).js;
-  assert.deepEqual(isolatedScripts, ['localization.js', 'content.js']);
+  assert.deepEqual(isolatedScripts, ['localization.js', 'ai-config.js', 'content.js']);
 });

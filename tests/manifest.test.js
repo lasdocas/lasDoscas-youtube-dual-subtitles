@@ -53,7 +53,7 @@ test('manifest keeps page bridge and extension content in separate worlds', () =
   assert.ok(isolatedEntry, 'ISOLATED world content script is required');
   assert.deepEqual(mainEntry.js, ['page-bridge.js']);
   assert.equal(mainEntry.run_at, 'document_start');
-  assert.deepEqual(isolatedEntry.js, ['localization.js', 'content.js']);
+  assert.deepEqual(isolatedEntry.js, ['localization.js', 'ai-config.js', 'content.js']);
   assert.equal(isolatedEntry.run_at, 'document_idle');
 });
 
@@ -62,4 +62,8 @@ test('manifest exposes every AI indicator icon to YouTube pages', () => {
   ['ai_off.svg', 'ai_loading.svg', 'ai_standby.svg', 'ai.svg'].forEach((icon) => {
     assert.equal(resources.has(icon), true, `missing AI indicator resource: ${icon}`);
   });
+});
+
+test('manifest grants the built-in Index-Translate endpoint access', () => {
+  assert.ok(manifest.host_permissions.includes('https://index-translate.bilibili.com/*'));
 });

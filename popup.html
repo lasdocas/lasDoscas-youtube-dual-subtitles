@@ -102,9 +102,11 @@
     .ai-summary::-webkit-details-marker { display: none; }
     .ai-title-badge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; min-height: 20px; padding: 0; background: transparent; color: #176b57; font-size: 12px; font-weight: 700; letter-spacing: 0; }
     .ai-title-badge::before { content: ''; width: 3px; height: 14px; border-radius: 2px; background: #42cfa5; }
+    .ai-summary:focus-visible { outline: 2px solid #176b57; outline-offset: 2px; border-radius: 3px; }
     .ai-description, .ai-storage-hint { color: #777; font-size: 11px; line-height: 1.35; margin: 0 0 7px; }
-    .ai-settings-content { margin: 7px 0 5px; padding: 9px 10px 8px; border-radius: 8px; background: rgba(99, 230, 190, 0.1); color: #00382d; line-height: 1.5; }
-    .ai-settings-content .setting-item, .ai-settings-content .ai-check-row, .ai-settings-content .ai-actions { margin-top: 8px !important; margin-bottom: 8px !important; }
+    .ai-settings-content { --ai-font-size: 12px; --ai-control-height: 26px; margin: 7px 0 5px; padding: 9px 10px 8px; border-radius: 8px; background: rgba(99, 230, 190, 0.1); color: #00382d; font-size: var(--ai-font-size); line-height: 1.5; }
+    .ai-settings-content select, .ai-settings-content input[type="text"], .ai-settings-content input[type="password"] { height: var(--ai-control-height); min-height: var(--ai-control-height); line-height: 16px; }
+    .ai-settings-content .setting-item, .ai-settings-content .ai-actions { margin-top: 8px; margin-bottom: 8px; }
     .ai-settings-content .setting-item:first-child { margin-top: 0 !important; }
     .ai-settings-content .ai-status { margin-top: 4px; }
     .ai-settings-content .ai-description, .ai-settings-content .ai-storage-hint { line-height: 1.5; margin-bottom: 8px; }
@@ -115,19 +117,46 @@
     .ai-settings-content #aiApplyKey:hover { background: #0f5b49; }
     .ai-summary .switch { flex: 0 0 auto; margin-left: 7px; }
     .ai-key-row { display: flex; min-width: 0; max-width: 100%; gap: 6px; align-items: center; }
-    .ai-key-row input { min-width: 0; flex: 1 1 auto; height: 28px; }
+    .ai-key-row input { min-width: 0; flex: 1 1 auto; }
     .ai-key-row button { flex: 0 0 auto; }
     #aiToggleKey { width: 58px; min-width: 58px; padding: 0 6px; text-align: center; }
-    .ai-key-action, .ai-secondary-action { display: inline-flex; align-items: center; justify-content: center; height: 28px; min-height: 28px; border: none; border-radius: 4px; background: #ededed; color: #444; font: inherit; font-size: 11px; line-height: 1; padding: 0 8px; cursor: pointer; white-space: nowrap; }
+    .ai-key-action, .ai-secondary-action { display: inline-flex; align-items: center; justify-content: center; height: var(--ai-control-height); min-height: var(--ai-control-height); border: none; border-radius: 4px; background: #ededed; color: #444; font: inherit; font-size: 11px; line-height: 1; padding: 0 8px; cursor: pointer; white-space: nowrap; }
     .ai-key-action:hover, .ai-secondary-action:hover { background: #e0e0e0; }
     .ai-actions { display: flex; align-items: center; gap: 6px; margin: 9px 0; }
-    #aiApplyKey { margin-left: auto; background: #63e6be; color: #002B36; font-weight: 600; }
+    .ai-primary-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+    .ai-field-heading { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; min-width: 0; }
+    .ai-field-heading label { font-size: 12px; color: #666; }
+    .ai-field-heading a { margin-left: auto; }
+    .ai-settings-content a { font-size: var(--ai-font-size); color: #176b57; text-decoration: none; }
+    .ai-settings-content a:hover { text-decoration: underline; }
+    .ai-help { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--ai-font-size); width: var(--ai-font-size); height: var(--ai-font-size); border: 1px solid currentColor; border-radius: 50%; padding: 0; background: transparent; color: #52766b; font: 600 10px/1 Georgia, serif; cursor: help; }
+    .ai-help::before { content: ''; position: absolute; inset: -3px; }
+    .ai-help:focus-visible, .ai-settings-content input:focus-visible, .ai-settings-content button:focus-visible, .ai-settings-content select:focus-visible, .ai-settings-content a:focus-visible { outline: 2px solid #176b57 !important; outline-offset: 2px; }
+    .ai-tooltip { position: fixed; z-index: 100; width: 304px; max-width: calc(100vw - 16px); max-height: calc(100vh - 24px); overflow-y: auto; padding: 10px 12px; border: 1px solid #c5ddd4; border-radius: 7px; background: #fff; color: #214b3d; box-shadow: 0 3px 14px #0003; font-size: 12px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+    .ai-tooltip[hidden], .ai-settings-content [hidden] { display: none !important; }
+    .ai-cost-row { display: flex; gap: 6px; align-items: center; font-size: var(--ai-font-size); color: #52766b; margin: 6px 0 0; }
+    #aiCostBadge { min-width: 0; }
+    .ai-cost-row a { margin-left: auto; white-space: nowrap; }
+    .ai-model-warning { margin: 4px 0 0; color: #925115; font-size: var(--ai-font-size); line-height: 1.5; }
+    .ai-connection-actions { display: flex; justify-content: flex-end; margin-top: 6px; }
+    .ai-option-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+    .ai-option-list .ai-check-row { min-height: 20px; margin: 0; }
+    body.dark-theme .ai-settings-content a { color: #8ce8cc; }
+    body.dark-theme .ai-field-heading label { color: #aaa; }
+    body.dark-theme .ai-help, body.dark-theme .ai-cost-row { color: #b3d7ca; }
+    body.dark-theme .ai-tooltip { background: #263832; border-color: #52766b; color: #eafff8; }
+    body.dark-theme .ai-model-warning { color: #f2c78e; }
+    #aiApplyKey { background: #63e6be; color: #002B36; font-weight: 600; }
     #aiApplyKey:hover { background: #4ed9ad; }
-    .ai-status { min-height: 15px; color: #777; font-size: 11px; }
+    #aiBaseUrl, #aiModel { text-align: left; }
+    .ai-status { overflow-wrap: anywhere; min-height: 15px; color: #777; font-size: 11px; }
     .ai-status.success { color: #16805c; }
     .ai-status.error { color: #b44b4b; }
     .ai-check-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; color: #666; font-size: 11px; line-height: 1.3; }
     .ai-check-row input { margin: 0; accent-color: #63e6be; }
+    .ai-settings-content .ai-check-row, .ai-settings-content .ai-status, .ai-settings-content .ai-key-action, .ai-settings-content .ai-secondary-action, .ai-settings-content .ai-description, .ai-settings-content .ai-storage-hint { font-size: var(--ai-font-size); line-height: 1.5; }
+    #aiJsonModeRow[aria-disabled="true"] { opacity: 0.5; }
+    #aiJsonMode:disabled { cursor: not-allowed; }
 
     body.dark-theme { background: rgba(26,26,26,0.90); color: #f0f0f0; }
     body.dark-theme .top-btn { color: #bbb; background: #262626; }
@@ -400,44 +429,93 @@
       <div>
         <div class="ai-title-badge" data-i18n="aiSection">AI 增强</div>
       </div>
-      <label class="switch" title="Toggle AI enhancement">
-        <input type="checkbox" id="aiEnabled">
+      <label class="switch">
+        <input type="checkbox" id="aiPanelToggle" aria-controls="aiSettingsContent" aria-label="展开或收起 AI 设置">
         <span class="slider"></span>
       </label>
     </summary>
 
-    <div class="ai-settings-content">
+    <div class="ai-settings-content" id="aiSettingsContent">
     <div class="setting-item" style="margin-top: 8px; margin-bottom: 6px;">
       <label for="aiProvider" data-i18n="aiProvider">服务商</label>
       <select id="aiProvider">
-        <option value="gemini" data-i18n="aiGemini">Google Gemini</option>
+        <option value="anthropic">Anthropic - Claude</option>
+        <option value="openai">OpenAI - ChatGPT</option>
+        <option value="gemini">Google - Gemini</option>
+        <option value="xai">SpaceXAI - Grok</option>
+        <option value="meta">Meta - Muse</option>
+        <option value="deepseek">Deepseek</option>
+        <option value="bilibiliindextranslate" data-i18n="aiIndexTranslate">Bilibili - Index-Translate</option>
+        <option value="qwen">Alibaba - Qwen</option>
+        <option value="mimo">Xiaomi - Mimo</option>
         <option value="groq" data-i18n="aiGroq">Groq</option>
         <option value="openrouter" data-i18n="aiOpenRouter">OpenRouter</option>
+        <option value="custom" data-i18n="aiCustom">自定义兼容接口</option>
       </select>
+    <div class="ai-cost-row">
+      <span id="aiCostBadge"></span>
+      <button type="button" class="ai-help" data-help="cost" data-help-label="aiCostLabel">i</button>
+      <a id="aiPricingLink" target="_blank" rel="noopener noreferrer" data-i18n="aiOfficialPricing">查看价格 ↗</a>
+    </div>
     </div>
 
-    <div class="setting-item" style="margin-bottom: 4px;">
-      <label for="aiApiKey" data-i18n="aiApiKey">API Key</label>
-      <div class="ai-key-row">
-        <input type="password" id="aiApiKey" autocomplete="off" spellcheck="false" data-i18n-placeholder="aiKeyPlaceholder" placeholder="粘贴 Gemini API Key">
-        <button type="button" id="aiToggleKey" class="ai-key-action" data-i18n="aiShow">显示</button>
+    <div class="setting-item">
+      <div class="ai-field-heading">
+        <label for="aiApiKey" data-i18n="aiApiKey">API Key</label>
+        <button type="button" class="ai-help" data-help="key" data-help-label="aiApiKey">i</button>
+        <a id="aiGetKey" target="_blank" rel="noopener noreferrer" data-i18n="aiGetKey">获取 API Key ↗</a>
       </div>
-      <p class="ai-storage-hint" data-i18n="aiStorageHint">仅保存在此浏览器中，不会发送给 YouTube</p>
+      <div class="ai-key-row">
+        <input type="password" id="aiApiKey" autocomplete="off" spellcheck="false" data-i18n-placeholder="aiKeyPlaceholder" placeholder="粘贴 API Key">
+        <button type="button" id="aiToggleKey" class="ai-key-action" data-i18n="aiShow">显示</button>
+        <button type="button" id="aiClearKey" class="ai-key-action" data-i18n="aiClear">清除</button>
+      </div>
     </div>
+    <div class="setting-item">
+      <div class="ai-field-heading">
+        <label for="aiModel" data-i18n="aiModel">模型 ID</label>
+        <button type="button" class="ai-help" data-help="model" data-help-label="aiModel">i</button>
+        <a id="aiModelsLink" target="_blank" rel="noopener noreferrer" data-i18n="aiQueryModels">查询模型 ID ↗</a>
+      </div>
+      <input type="text" id="aiModel" autocomplete="off" spellcheck="false">
+      <p id="aiModelWarning" class="ai-model-warning" role="status" hidden></p>
+    </div>
+    <div class="setting-item">
+      <div class="ai-field-heading">
+        <label for="aiBaseUrl">Base URL</label>
+        <button type="button" class="ai-help" data-help="base" data-help-label="aiBaseUrlLabel">i</button>
+        <a id="aiBaseUrlLink" target="_blank" rel="noopener noreferrer" data-i18n="aiQueryBaseUrl">查询 Base URL ↗</a>
+      </div>
+      <input type="text" id="aiBaseUrl" autocomplete="off" spellcheck="false" placeholder="https://…">
+      <div class="ai-connection-actions">
+        <button type="button" id="aiResetConnection" class="ai-secondary-action" data-i18n="aiResetConnection">恢复默认配置</button>
+      </div>
+    </div>
+    <div class="ai-option-list">
+      <label class="ai-check-row" id="aiJsonModeRow">
+        <input type="checkbox" id="aiJsonMode" checked>
+        <span data-i18n="aiJsonMode">JSON 输出</span>
+        <button type="button" class="ai-help" data-help="json" data-help-label="aiJsonMode">i</button>
+      </label>
 
-    <label class="ai-check-row">
-      <input type="checkbox" id="aiRememberKey">
-      <span data-i18n="aiRememberKey">在此设备记住 Key</span>
-    </label>
-    <label class="ai-check-row">
-      <input type="checkbox" id="aiFallback">
-      <span data-i18n="aiFallback">AI 不可用时使用标准翻译</span>
-    </label>
+      <label class="ai-check-row">
+        <input type="checkbox" id="aiRememberKey">
+        <span data-i18n="aiRememberKey">在此设备记住 Key</span>
+        <button type="button" class="ai-help" data-help="storage" data-help-label="aiRememberKey">i</button>
+      </label>
+      <label class="ai-check-row">
+        <input type="checkbox" id="aiFallback">
+        <span data-i18n="aiFallback">AI 不可用时使用标准翻译</span>
+      </label>
+    </div>
 
     <div class="ai-actions">
       <button type="button" id="aiTestConnection" class="ai-secondary-action" data-i18n="aiTest">测试连接</button>
-      <button type="button" id="aiClearKey" class="ai-secondary-action" data-i18n="aiClear">清除 Key</button>
-      <button type="button" id="aiApplyKey" class="ai-secondary-action" data-i18n="aiApply">应用 Key</button>
+      <button type="button" class="ai-help" data-help="test" data-help-label="aiTestConnection">i</button>
+    </div>
+    <div class="ai-primary-actions">
+      <button type="button" id="aiApplyKey" class="ai-secondary-action" data-i18n="aiApply">应用设置</button>
+      <button type="button" id="aiStopUsing" class="ai-secondary-action" data-i18n="aiStopUsing">停止使用</button>
     </div>
     <div id="aiStatus" class="ai-status" role="status" aria-live="polite"></div>
     </div>
@@ -450,6 +528,10 @@
   </div>
   </div>
 
+  <div id="aiHelpTooltip" class="ai-tooltip" role="tooltip" hidden></div>
+
+  <script src="ai-config.js"></script>
   <script src="popup.js"></script>
+  <script src="ai-model-ui.js"></script>
 </body>
 </html>
