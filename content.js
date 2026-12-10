@@ -456,7 +456,8 @@ function loadSubtitleTranslationCache() {
         return;
       }
       Object.entries(entry.translations).forEach(([source, translation]) => {
-        if (source && typeof translation === 'string' && translation) {
+        if (source && typeof translation === 'string' && translation &&
+            !isSuspiciouslyOversizedTranslation(source, translation)) {
           const translationSource = entry.sources?.[source] || 'standard';
           preloadedTranslations.set(source, translation);
           translationSources.set(source, translationSource);
@@ -2816,6 +2817,28 @@ async function downloadAndParseSubtitles(trackUrl, signal, options = {}) {
   return cues;
 }
 
+function isSameCaptionLanguage(sourceLang, targetLang) {
+  const normSource = String(sourceLang || '').trim().toLowerCase().replace(/_/g, '-');
+  const normTarget = String(targetLang || '').trim().toLowerCase().replace(/_/g, '-');
+  if (!normSource || !normTarget) return false;
+  if (normSource === normTarget) return true;
+  const sourceBase = normSource.split('-')[0];
+  const targetBase = normTarget.split('-')[0];
+  if (sourceBase !== targetBase) return false;
+  if (sourceBase === 'zh') {
+    const isTrad = (code) => /-(tw|hk|mo|hant)/.test(code);
+    return isTrad(normSource) === isTrad(normTarget);
+  }
+  return true;
+}
+
+function isSuspiciouslyOversizedTranslation(sourceText, translatedText) {
+  const srcLen = String(sourceText || '').trim().length;
+  const transLen = String(translatedText || '').trim().length;
+  if (!srcLen || !transLen) return false;
+  return transLen > 240 && transLen > Math.max(srcLen * 6, srcLen + 200);
+}
+
 function getVerifiedManualTranslationMatches(sourceCues, translatedEvents) {
   const candidatesByCue = new Map();
   const candidateUseCounts = new Map();
@@ -2909,7 +2932,7 @@ function seedTranslationsFromYouTubeTrack(sourceCues, translatedData, targetLang
       if (completed.length !== 1 || remainder) return;
       translatedText = completed[0].text;
     }
-    if (translatedText) {
+    if (translatedText && !isSuspiciouslyOversizedTranslation(cue.text, translatedText)) {
       mappedPairs.push([cue.text, translatedText]);
     }
   });
@@ -4034,7 +4057,8 @@ async function preloadFullTrack(generation, attempt) {
 
   try {
     trackAbortController = new AbortController();
-    const youtubeTranslationPromise = currentSettings.showTrans
+    const isSameLanguageTarget = isSameCaptionLanguage(currentSourceLang, currentSettings.lang);
+    const youtubeTranslationPromise = currentSettings.showTrans && !isSameLanguageTarget
       ? downloadCaptionJson3(
           selectedTrack.baseUrl,
           trackAbortController.signal,
@@ -4058,6 +4082,15 @@ async function preloadFullTrack(generation, attempt) {
     preloadedSentencesList = cues;
     await loadSubtitleTranslationCache();
     if (generation !== trackLoadGeneration) return;
+
+    if (isSameLanguageTarget) {
+      cues.forEach((cue) => {
+        if (cue.text && !isAiTranslationSource(translationSources.get(cue.text))) {
+          preloadedTranslations.set(cue.text, cue.text);
+          translationSources.set(cue.text, 'standard');
+        }
+      });
+    }
 
     // Start AI for both authored and auto-generated files while the fast
     // standard translation path warms up. This does not delay FILE_READY.
