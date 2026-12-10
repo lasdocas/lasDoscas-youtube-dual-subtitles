@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "lasDoscas - Subtítulos Duales de YouTube™"
+    "message": "lasDoscas - Dual Subtitles for YouTube & X"
   },
   "extDesc": {
-    "message": "Sincroniza subtítulos bilingües en cualquier vídeo de YouTube con subtítulos. Gratis, con IA opcional y estilo personalizable."
+    "message": "Sincroniza subtítulos bilingües en cualquier vídeo de YouTube o X con subtítulos. Gratis, con IA opcional y estilo personalizable."
   },
   "commandToggleDesc": {
     "message": "Abrir panel de configuración independiente"

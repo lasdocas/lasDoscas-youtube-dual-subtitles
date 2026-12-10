@@ -1,3 +1,75 @@
+const POPUP_URL_PARAMS = new URLSearchParams(window.location.search);
+const CURRENT_PLATFORM = POPUP_URL_PARAMS.get('platform') === 'x' ? 'x' : 'youtube';
+const EMBED_MODE = POPUP_URL_PARAMS.get('embed') || ''; // '' | 'options'
+const IS_X_PLATFORM = CURRENT_PLATFORM === 'x';
+const IS_OPTIONS_EMBED = EMBED_MODE === 'options';
+const X_SETTINGS_STORAGE_KEY = 'xSettings';
+const SHARED_ROOT_KEYS = new Set(['uiLang', 'popupTheme']);
+
+function applyPlatformRangeConfig() {
+  if (!IS_X_PLATFORM) return;
+  ['fsSrcSize', 'fsTransSize'].forEach((id) => {
+    const slider = document.getElementById(id);
+    if (!slider) return;
+    slider.min = '0.75';
+    slider.max = '3.25';
+    slider.step = '0.1';
+    slider.style.setProperty('--tick', '16%');
+  });
+}
+
+function renderPlatformBadge() {
+  if (IS_OPTIONS_EMBED && document.documentElement) {
+    document.documentElement.classList.add('embed-options');
+  }
+  if (document.body) {
+    document.body.setAttribute('data-platform', CURRENT_PLATFORM);
+    if (EMBED_MODE) document.body.setAttribute('data-embed', EMBED_MODE);
+  }
+  applyPlatformRangeConfig();
+  const badge = document.getElementById('platformBadge');
+  if (!badge) return;
+  if (EMBED_MODE) {
+    badge.classList.add('is-hidden');
+    return;
+  }
+  badge.classList.remove('is-hidden');
+  if (IS_X_PLATFORM) {
+    badge.innerHTML = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>';
+  } else {
+    badge.innerHTML = '<svg viewBox="0 0 24 24"><path fill="#FF0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/><path fill="#FFFFFF" d="M9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>';
+  }
+}
+
+function writePlatformScopedStorage(changes, callback) {
+  const sharedPatch = {};
+  const platformPatch = {};
+  Object.entries(changes || {}).forEach(([k, v]) => {
+    if (SHARED_ROOT_KEYS.has(k) || /ApiKey(?:BaseUrl)?$/.test(k)) {
+      sharedPatch[k] = v;
+    } else {
+      platformPatch[k] = v;
+    }
+  });
+
+  if (!IS_X_PLATFORM) {
+    chrome.storage.local.set({ ...sharedPatch, ...platformPatch }, callback);
+    return;
+  }
+
+  const hasPlatformChanges = Object.keys(platformPatch).length > 0;
+  if (!hasPlatformChanges) {
+    if (Object.keys(sharedPatch).length > 0) chrome.storage.local.set(sharedPatch, callback);
+    else if (callback) callback();
+    return;
+  }
+
+  chrome.storage.local.get([X_SETTINGS_STORAGE_KEY], (data) => {
+    const nextX = { ...(data?.[X_SETTINGS_STORAGE_KEY] || {}), ...platformPatch };
+    chrome.storage.local.set({ ...sharedPatch, [X_SETTINGS_STORAGE_KEY]: nextX }, callback);
+  });
+}
+
 if (window.self === window.top) {
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     if (tabs[0] && tabs[0].id) {
@@ -28,7 +100,7 @@ const aiSessionStorage = chrome.storage.session || chrome.storage.local;
 const aiDefaultSettings = {
   aiEnabled: false,
   aiPanelExpanded: null,
-  aiProvider: 'bilibiliindextranslate',
+  aiProvider: 'gemini',
   aiConnections: {},
   aiRememberKey: false,
   aiFallback: true,
@@ -43,7 +115,8 @@ let aiKeyBaseUrl = '';
 let aiConnectionLoadSequence = 0;
 const AI_KEY_STORAGE_FIELDS = Object.fromEntries(Object.entries(LasDoscasAI.providers).map(([id, config]) => [id, config.keyField]));
 function getAiKeyStorageField(provider = aiSettings.aiProvider) {
-  return AI_KEY_STORAGE_FIELDS[provider] || AI_KEY_STORAGE_FIELDS.gemini;
+  const baseField = AI_KEY_STORAGE_FIELDS[provider] || AI_KEY_STORAGE_FIELDS.gemini;
+  return IS_X_PLATFORM ? `x_${baseField}` : baseField;
 }
 
 const toggleFields = ['srcNormalBold', 'srcFsBold', 'transNormalBold', 'transFsBold'];
@@ -328,14 +401,25 @@ let pendingStorageChanges = {};
 let storageDebounceTimer = null;
 
 document.addEventListener('DOMContentLoaded', () => {
-  updateCCAvailabilityUI(false);
-  requestCCAvailability();
+  renderPlatformBadge();
+  if (IS_OPTIONS_EMBED) {
+    updateCCAvailabilityUI(true);
+  } else {
+    updateCCAvailabilityUI(false);
+    requestCCAvailability();
+  }
 
   const fieldsToGet = [...formFields, ...toggleFields, 'popupTheme', 'uiLang'];
+  const storageKeys = IS_X_PLATFORM ? [X_SETTINGS_STORAGE_KEY, 'popupTheme', 'uiLang'] : fieldsToGet;
 
-  chrome.storage.local.get(fieldsToGet, (stored) => {
+  chrome.storage.local.get(storageKeys, (stored) => {
+    const source = IS_X_PLATFORM ? (stored[X_SETTINGS_STORAGE_KEY] || {}) : stored;
     fieldsToGet.forEach(k => {
-      tempSettings[k] = stored[k] !== undefined ? stored[k] : defaultSettings[k];
+      if (k === 'popupTheme' || k === 'uiLang') {
+        tempSettings[k] = stored[k] !== undefined ? stored[k] : defaultSettings[k];
+      } else {
+        tempSettings[k] = source[k] !== undefined ? source[k] : defaultSettings[k];
+      }
     });
 
     applySettingsToUI(tempSettings);
@@ -357,19 +441,47 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (changes.aiLastDiagnostic && (areaName === 'session' || !hasSessionStorage)) {
     showAiDiagnostic(changes.aiLastDiagnostic.newValue);
   }
-  if (areaName !== 'local' || !changes.aiEnabled) return;
-  aiSettings.aiEnabled = Boolean(changes.aiEnabled.newValue);
+  if (areaName !== 'local') return;
+  if (changes.popupTheme?.newValue) {
+    tempSettings.popupTheme = changes.popupTheme.newValue;
+    applyThemeUI(changes.popupTheme.newValue);
+  }
+  if (changes.uiLang?.newValue) {
+    tempSettings.uiLang = changes.uiLang.newValue;
+    currentUiLang = changes.uiLang.newValue;
+    applyI18n(currentUiLang);
+  }
+  if (IS_X_PLATFORM && changes[X_SETTINGS_STORAGE_KEY]) {
+    const nextX = changes[X_SETTINGS_STORAGE_KEY].newValue || {};
+    if (nextX.aiEnabled !== undefined) aiSettings.aiEnabled = Boolean(nextX.aiEnabled);
+    if (nextX.enabled !== undefined) {
+      tempSettings.enabled = Boolean(nextX.enabled);
+      const enabledEl = document.getElementById('enabled');
+      if (enabledEl) enabledEl.checked = tempSettings.enabled;
+      updateSubSettingsArea(tempSettings.enabled && (IS_OPTIONS_EMBED || isCCAvailable));
+    }
+  } else if (!IS_X_PLATFORM) {
+    if (changes.aiEnabled) aiSettings.aiEnabled = Boolean(changes.aiEnabled.newValue);
+    if (changes.enabled) {
+      tempSettings.enabled = Boolean(changes.enabled.newValue);
+      const enabledEl = document.getElementById('enabled');
+      if (enabledEl) enabledEl.checked = tempSettings.enabled;
+      updateSubSettingsArea(tempSettings.enabled && (IS_OPTIONS_EMBED || isCCAvailable));
+    }
+  }
 });
 
 function loadAiSettings() {
   // Discard directory metadata left by versions with the retired model picker.
   chrome.storage.local.remove('aiModelCatalogs');
   const fields = Object.keys(aiDefaultSettings);
-  chrome.storage.local.get(fields, (localData) => {
+  const fetchFields = IS_X_PLATFORM ? [X_SETTINGS_STORAGE_KEY] : fields;
+  chrome.storage.local.get(fetchFields, (localData) => {
+    const aiSource = IS_X_PLATFORM ? (localData[X_SETTINGS_STORAGE_KEY] || {}) : localData;
     fields.forEach((field) => {
-      if (localData[field] !== undefined) aiSettings[field] = localData[field];
+      if (aiSource[field] !== undefined) aiSettings[field] = aiSource[field];
     });
-    if (!Object.hasOwn(LasDoscasAI.providers, aiSettings.aiProvider)) aiSettings.aiProvider = 'bilibiliindextranslate';
+    if (!Object.hasOwn(LasDoscasAI.providers, aiSettings.aiProvider)) aiSettings.aiProvider = 'gemini';
     aiSettings.aiRememberKey = aiSettings.aiConnections?.[aiSettings.aiProvider]?.rememberKey ?? aiSettings.aiRememberKey;
     applyAiSettingsToUI();
     bindAiEvents();
@@ -414,15 +526,16 @@ function setAiStatus(messageKey, type = '', detail = '') {
 function updateAiPanelToggleUI() {
   const dict = i18nDict[currentUiLang] || i18nDict.en;
   const toggle = document.getElementById('aiPanelToggle');
-  const expanded = document.getElementById('aiSettingsArea').open;
-  toggle.checked = expanded;
-  toggle.setAttribute('aria-label', dict.aiPanelToggleLabel);
+  const details = document.getElementById('aiSettingsArea');
+  if (!toggle || !details) return;
+  const expanded = Boolean(details.open);
+  toggle.setAttribute('aria-label', dict.aiPanelToggleLabel || 'Toggle AI settings');
   toggle.setAttribute('aria-expanded', String(expanded));
 }
 
 function saveAiSettings(changes, onComplete) {
   Object.assign(aiSettings, changes);
-  chrome.storage.local.set(changes, onComplete);
+  writePlatformScopedStorage(changes, onComplete);
 }
 
 function applyAiConnectionToUI() {
@@ -533,7 +646,7 @@ function persistAiKey(onComplete) {
 function bindAiEvents() {
   const details = document.getElementById('aiSettingsArea');
   const panelToggle = document.getElementById('aiPanelToggle');
-  const panelSwitch = panelToggle.closest('.switch');
+
   const summary = details.querySelector('summary');
   const keyInput = document.getElementById('aiApiKey');
   const toggleKey = document.getElementById('aiToggleKey');
@@ -563,21 +676,23 @@ function bindAiEvents() {
       });
     });
   };
-  details.open = aiSettings.aiPanelExpanded ?? aiSettings.aiEnabled;
+  details.open = IS_OPTIONS_EMBED ? true : (aiSettings.aiPanelExpanded ?? aiSettings.aiEnabled);
   updateAiPanelToggleUI();
   details.addEventListener('toggle', () => {
+    if (IS_OPTIONS_EMBED) {
+      if (!details.open) details.open = true;
+      return;
+    }
     saveAiSettings({ aiPanelExpanded: details.open });
     updateAiPanelToggleUI();
     updateAiExpansionLayout();
   });
   updateAiExpansionLayout();
 
-  summary.addEventListener('click', (event) => {
-    if (!event.target.closest('.switch')) event.preventDefault();
-  });
-  panelSwitch.addEventListener('click', (event) => event.stopPropagation());
-  panelToggle.addEventListener('change', () => {
-    details.open = panelToggle.checked;
+  panelToggle.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!IS_OPTIONS_EMBED) details.open = !details.open;
   });
   stopButton.addEventListener('click', () => {
     ++aiConnectionLoadSequence;
@@ -706,7 +821,7 @@ function bindAiEvents() {
       if (testOnly) {
         setAiStatus('aiTesting');
         const apiKey = aiKeyBaseUrl === connection.baseUrl ? aiKeyValue : '';
-        chrome.runtime.sendMessage({ action: 'test_ai_key', provider, apiKey, connection }, (response) => {
+        chrome.runtime.sendMessage({ action: 'test_ai_key', platform: CURRENT_PLATFORM, provider, apiKey, connection }, (response) => {
           finish();
           if (operation !== aiConnectionLoadSequence) return;
           if (chrome.runtime.lastError) { setAiStatus('aiExtensionError', 'error'); return; }
@@ -795,7 +910,7 @@ function saveSettings(changes) {
     clearTimeout(storageDebounceTimer);
     storageDebounceTimer = null;
   }
-  chrome.storage.local.set(changes);
+  writePlatformScopedStorage(changes);
 }
 
 function flushPendingSettings() {
@@ -805,7 +920,7 @@ function flushPendingSettings() {
 
   const changes = pendingStorageChanges;
   pendingStorageChanges = {};
-  chrome.storage.local.set(changes);
+  writePlatformScopedStorage(changes);
 }
 
 function saveSettingsDebounced(changes) {
@@ -1068,16 +1183,47 @@ if (window.self !== window.top) {
         // scrollHeight is never smaller than the iframe viewport. Measure the
         // final content edge so a collapsed details element can shrink an iframe
         // that was previously expanded.
-        window.parent.postMessage({
-          action: 'lasdoscas_resize',
-          height: 580
-        }, parentOrigin);
+        if (IS_OPTIONS_EMBED) {
+          const scrollArea = document.getElementById('settingsScrollArea');
+          const footer = document.querySelector('.action-footer');
+          const scrollNatural = scrollArea ? scrollArea.offsetHeight : 0;
+          const footerHeight = footer ? footer.offsetHeight : 0;
+          // Body padding (10px top + 14px bottom) + 4px buffer; footer already includes padding-top: 10px
+          const measured = Math.ceil(scrollNatural + footerHeight + 42);
+          window.parent.postMessage({
+            action: 'lasdoscas_options_resize',
+            height: measured
+          }, parentOrigin);
+        } else {
+          window.parent.postMessage({
+            action: 'lasdoscas_resize',
+            height: 580
+          }, parentOrigin);
+        }
       });
     };
 
     const resizeObserver = new ResizeObserver(notifyParentResize);
-    
-    resizeObserver.observe(document.getElementById('popupContent'));
+    const observeTargets = IS_OPTIONS_EMBED
+      ? [
+          document.getElementById('settingsScrollArea'),
+          document.getElementById('aiSettingsContent'),
+          document.querySelector('.action-footer')
+        ].filter(Boolean)
+      : [document.getElementById('popupContent')].filter(Boolean);
+    observeTargets.forEach((el) => resizeObserver.observe(el));
+
+    if (IS_OPTIONS_EMBED) {
+      const mutationObserver = new MutationObserver(notifyParentResize);
+      mutationObserver.observe(document.getElementById('settingsScrollArea'), {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['hidden', 'class', 'open', 'style']
+      });
+    }
+
     document.getElementById('aiSettingsArea')?.addEventListener('toggle', notifyParentResize);
     window.addEventListener('load', notifyParentResize, { once: true });
     notifyParentResize();

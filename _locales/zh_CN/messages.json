@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "lasDoscas - YouTube™ 双语字幕"
+    "message": "lasDoscas - Dual Subtitles for YouTube & X"
   },
   "extDesc": {
-    "message": "为任意有字幕的 YouTube 视频同步显示双语字幕。免费使用，支持可选 AI 翻译，样式完全可自定义。"
+    "message": "为任意有字幕的 YouTube 或 X 视频同步显示双语字幕。免费使用，支持可选 AI 翻译，样式完全可自定义。"
   },
   "commandToggleDesc": {
     "message": "打开独立设置面板"

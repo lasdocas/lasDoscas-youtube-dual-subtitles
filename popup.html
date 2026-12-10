@@ -222,6 +222,128 @@
     body.dark-theme .ai-key-action:hover, body.dark-theme .ai-secondary-action:hover { background: #363636; }
     body.dark-theme .ai-status.success { color: #63e6be; }
     body.dark-theme .ai-status.error { color: #ff9999; }
+  
+    .ai-chevron-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      margin-left: 7px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: #176b57;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .ai-chevron-btn:hover { background: rgba(66, 207, 165, 0.14); color: #0f5b49; }
+    .ai-chevron-btn svg { width: 16px; height: 16px; transition: transform 0.2s ease; display: block; }
+    #aiSettingsArea[open] .ai-chevron-btn svg { transform: rotate(180deg); }
+    body.dark-theme .ai-chevron-btn { color: #63e6be; }
+    body.dark-theme .ai-chevron-btn:hover { background: rgba(99, 230, 190, 0.14); color: #8ce8cc; }
+    .ai-summary { cursor: pointer; user-select: none; }
+
+    .platform-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      flex: 0 0 auto;
+    }
+    .platform-badge svg { width: 16px; height: 16px; display: block; }
+    .platform-badge.is-hidden { display: none; }
+
+    /* Embedded inside options.html (420px column with comfortable row & column spacing) */
+    html.embed-options {
+      width: 100% !important;
+      max-width: 100% !important;
+      height: auto !important;
+      max-height: none !important;
+      overflow: visible !important;
+    }
+    body[data-embed="options"] {
+      width: 100% !important;
+      max-width: 100% !important;
+      min-height: 100vh !important;
+      height: auto !important;
+      max-height: none !important;
+      overflow: visible !important;
+      display: flex !important;
+      flex-direction: column !important;
+      padding: 16px 0 22px !important;
+      background: transparent !important;
+    }
+    body[data-embed="options"] #popupContent {
+      flex: 1 1 auto !important;
+      display: flex !important;
+      flex-direction: column !important;
+      height: auto !important;
+      max-height: none !important;
+      overflow: visible !important;
+      background: transparent !important;
+    }
+    body[data-embed="options"] #settingsScrollArea {
+      flex: 0 0 auto !important;
+      overflow: visible !important;
+      max-height: none !important;
+      padding: 0 24px !important;
+      scrollbar-gutter: auto !important;
+    }
+    body[data-embed="options"] .divider {
+      margin: 14px 0 !important;
+    }
+    body[data-embed="options"] .section-header {
+      margin-bottom: 10px !important;
+    }
+    body[data-embed="options"] .setting-item {
+      margin-bottom: 12px !important;
+    }
+    body[data-embed="options"] .setting-item.row-layout {
+      margin-bottom: 10px !important;
+      gap: 12px !important;
+    }
+    body[data-embed="options"] .col-left > label,
+    body[data-embed="options"] .setting-item > label {
+      margin-bottom: 6px !important;
+    }
+    body[data-embed="options"] .color-presets {
+      gap: 6px !important;
+    }
+    body[data-embed="options"] #aiSettingsArea {
+      margin-top: 14px !important;
+      padding-top: 14px !important;
+    }
+    body[data-embed="options"] .ai-settings-content {
+      margin: 10px 0 8px !important;
+      padding: 12px 14px 10px !important;
+    }
+    body[data-embed="options"] .ai-settings-content .setting-item,
+    body[data-embed="options"] .ai-settings-content .ai-actions {
+      margin-top: 10px !important;
+      margin-bottom: 10px !important;
+    }
+    body[data-embed="options"] .ai-option-list {
+      gap: 10px !important;
+      margin: 14px 0 !important;
+    }
+    body[data-embed="options"] .top-bar,
+    body[data-embed="options"] #aiPanelToggle,
+    body[data-embed="options"] #btnCancel {
+      display: none !important;
+    }
+    body[data-embed="options"] .ai-summary {
+      pointer-events: none !important;
+      cursor: default !important;
+    }
+    body[data-embed="options"] .action-footer {
+      justify-content: flex-start !important;
+      margin-top: auto !important;
+      padding: 14px 24px 0 !important;
+    }
+
   </style>
 </head>
 <body>
@@ -243,6 +365,7 @@
     </div>
 
     <div class="top-bar-right" style="display: flex; align-items: center; gap: 8px; flex-shrink: 0; white-space: nowrap;">
+      <span id="platformBadge" class="platform-badge is-hidden" aria-hidden="true"></span>
       <span class="main-brand" data-i18n="masterSwitch">Lasdocas Dual</span>
       <label class="switch">
         <input type="checkbox" id="enabled">
@@ -425,14 +548,15 @@
   </div>
 
   <details id="aiSettingsArea">
-    <summary class="section-header ai-summary" tabindex="-1">
+    <summary class="section-header ai-summary">
       <div>
         <div class="ai-title-badge" data-i18n="aiSection">AI 增强</div>
       </div>
-      <label class="switch">
-        <input type="checkbox" id="aiPanelToggle" aria-controls="aiSettingsContent" aria-label="展开或收起 AI 设置">
-        <span class="slider"></span>
-      </label>
+      <button type="button" id="aiPanelToggle" class="ai-chevron-btn" aria-controls="aiSettingsContent" aria-expanded="false" aria-label="展开或收起 AI 设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
     </summary>
 
     <div class="ai-settings-content" id="aiSettingsContent">

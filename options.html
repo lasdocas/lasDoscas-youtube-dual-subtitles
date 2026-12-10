@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>lasDoscas — 设置</title>
+  <style>
+    :root {
+      --bg-page: #f4f5f7;
+      --bg-card: rgba(249, 249, 249, 0.96);
+      --bg-header: #ffffff;
+      --border-color: #e6e8ec;
+      --text-primary: #1a1d21;
+      --text-secondary: #555555;
+      --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.08);
+      --top-btn-bg: #ededed;
+      --top-btn-hover: #e0e0e0;
+      --top-btn-color: #555555;
+    }
+
+    body.dark-theme {
+      --bg-page: #121316;
+      --bg-card: #181818;
+      --bg-header: #1a1b1f;
+      --border-color: #2b2e36;
+      --text-primary: #f1f3f5;
+      --text-secondary: #b0b6c0;
+      --shadow-card: 0 6px 24px rgba(0, 0, 0, 0.45);
+      --top-btn-bg: #262626;
+      --top-btn-hover: #363636;
+      --top-btn-color: #eeeeee;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      min-height: 100vh;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .options-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--bg-header);
+      border-bottom: 1px solid var(--border-color);
+      padding: 12px 24px;
+    }
+
+    .options-topbar-inner {
+      max-width: 841px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 7px;
+      flex: 0 0 auto;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: var(--text-primary);
+    }
+
+    .brand-subtitle {
+      margin: 2px 0 0;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.2;
+      color: var(--text-secondary);
+    }
+
+    /* Match popup.html .top-btn styling with icon + text */
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .top-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 28px;
+      padding: 4px 10px;
+      border: none;
+      border-radius: 4px;
+      background: var(--top-btn-bg);
+      color: var(--top-btn-color);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .top-btn:hover {
+      background: var(--top-btn-hover);
+    }
+
+    .top-btn svg {
+      width: 14px;
+      height: 14px;
+      fill: currentColor;
+      display: block;
+      flex: 0 0 auto;
+    }
+
+    .top-btn-symbol {
+      font-size: 15px;
+      line-height: 1;
+    }
+
+    .top-btn-code {
+      font-size: 11px;
+      font-weight: 700;
+      opacity: 0.85;
+    }
+
+    .options-main {
+      max-width: 889px;
+      margin: 28px auto 52px;
+      padding: 0 24px;
+    }
+
+    /* Single unified card split into two 420px columns by a 1px center divider */
+    .unified-card {
+      width: 841px;
+      max-width: 100%;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 420px 420px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+    }
+
+    .platform-column {
+      width: 420px;
+      max-width: 100%;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .platform-column + .platform-column {
+      border-left: 1px solid var(--border-color);
+    }
+
+    @media (max-width: 890px) {
+      .unified-card {
+        width: 420px;
+        grid-template-columns: minmax(0, 420px);
+      }
+
+      .platform-column + .platform-column {
+        border-left: none;
+        border-top: 1px solid var(--border-color);
+      }
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border-color);
+      flex: 0 0 auto;
+    }
+
+    .card-header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .platform-icon {
+      width: 22px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+    }
+
+    .platform-icon svg {
+      width: 20px;
+      height: 20px;
+      display: block;
+    }
+
+    .platform-icon.x-icon {
+      color: #0f1419;
+    }
+
+    body.dark-theme .platform-icon.x-icon {
+      color: #f1f3f5;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .card-header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .brand-switch-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    /* Exact .switch / .slider styling from popup.html */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 34px;
+      height: 18px;
+      margin: 0;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: #ccc;
+      transition: 0.2s;
+      border-radius: 18px;
+    }
+
+    body.dark-theme .slider {
+      background-color: #444;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 12px;
+      width: 12px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: 0.2s;
+      border-radius: 50%;
+    }
+
+    input:checked + .slider {
+      background-color: #63e6be;
+    }
+
+    input:checked + .slider:before {
+      transform: translateX(16px);
+    }
+
+    .embed-frame {
+      display: block;
+      width: 420px;
+      max-width: 100%;
+      border: 0;
+      background: transparent;
+      flex: 1 0 auto;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+  <header class="options-topbar">
+    <div class="options-topbar-inner">
+      <div class="brand-group">
+        <img class="brand-logo" src="icon48.png" alt="lasDoscas">
+        <div class="brand-text">
+          <h1 class="brand-title" id="optionsTitle">lasDoscas</h1>
+          <p class="brand-subtitle" id="optionsSubtitle">双语字幕设置</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <a
+          href="https://github.com/lasdocas/lasDoscas-youtube-dual-subtitles"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="top-btn"
+          id="optionsGithubBtn"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path>
+          </svg>
+          <span>GitHub</span>
+        </a>
+
+        <button type="button" id="optionsLangBtn" class="top-btn">
+          <span class="top-btn-code" id="optionsLangCode">ZH</span>
+          <span id="optionsLangText">中文</span>
+        </button>
+
+        <button type="button" id="optionsThemeBtn" class="top-btn">
+          <span class="top-btn-symbol" aria-hidden="true">◑</span>
+          <span id="optionsThemeText">亮色主题</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="options-main">
+    <section class="unified-card">
+      <div class="platform-column">
+        <div class="card-header">
+          <div class="card-header-left">
+            <span class="platform-icon yt-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path fill="#FF0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/>
+                <path fill="#FFFFFF" d="M9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+              </svg>
+            </span>
+            <h2 class="card-title">YouTube</h2>
+          </div>
+          <div class="card-header-right">
+            <span class="brand-switch-label">lasDoscas</span>
+            <label class="switch">
+              <input type="checkbox" id="ytEnabled" aria-label="Toggle YouTube lasDoscas">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+        <iframe
+          id="youtubeSettingsFrame"
+          class="embed-frame"
+          src="popup.html?platform=youtube&embed=options"
+          title="YouTube settings"
+          scrolling="no"
+        ></iframe>
+      </div>
+
+      <div class="platform-column">
+        <div class="card-header">
+          <div class="card-header-left">
+            <span class="platform-icon x-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+              </svg>
+            </span>
+            <h2 class="card-title">X</h2>
+          </div>
+          <div class="card-header-right">
+            <span class="brand-switch-label">lasDoscas</span>
+            <label class="switch">
+              <input type="checkbox" id="xEnabled" aria-label="Toggle X lasDoscas">
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+        <iframe
+          id="xSettingsFrame"
+          class="embed-frame"
+          src="popup.html?platform=x&embed=options"
+          title="X settings"
+          scrolling="no"
+        ></iframe>
+      </div>
+    </section>
+  </main>
+
+  <script src="options.js"></script>
+</body>
+</html>

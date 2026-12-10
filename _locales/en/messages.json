@@ -1,9 +1,9 @@
 {
   "extName": {
-    "message": "lasDoscas - YouTube™ Dual Subtitles"
+    "message": "lasDoscas - Dual Subtitles for YouTube & X"
   },
   "extDesc": {
-    "message": "Sync bilingual subtitles on any subtitle-enabled YouTube video. Free, optional AI translation, fully customizable style."
+    "message": "Sync bilingual subtitles on any subtitle-enabled YouTube or X video. Free, optional AI translation, fully customizable style."
   },
   "commandToggleDesc": {
     "message": "Open standalone settings panel"

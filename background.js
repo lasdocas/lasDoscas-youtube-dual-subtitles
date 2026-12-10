@@ -56,39 +56,58 @@ function parseRetryAfterMs(response, errorText) {
   return 0;
 }
 
-function getAiProvider() {
+function getAiProvider(platform = 'youtube') {
   return new Promise((resolve) => {
+    if (platform === 'x') {
+      chrome.storage.local.get(['xSettings'], (data) => {
+        const provider = String(data?.xSettings?.[AI_PROVIDER_STORAGE_KEY] || 'gemini').toLowerCase();
+        resolve(Object.hasOwn(AI_PROVIDER_CONFIG, provider) ? provider : 'gemini');
+      });
+      return;
+    }
     chrome.storage.local.get([AI_PROVIDER_STORAGE_KEY], (data) => {
-      const provider = String(data?.[AI_PROVIDER_STORAGE_KEY] || 'bilibiliindextranslate').toLowerCase();
-      resolve(Object.hasOwn(AI_PROVIDER_CONFIG, provider) ? provider : 'bilibiliindextranslate');
+      const provider = String(data?.[AI_PROVIDER_STORAGE_KEY] || 'gemini').toLowerCase();
+      resolve(Object.hasOwn(AI_PROVIDER_CONFIG, provider) ? provider : 'gemini');
     });
   });
 }
 
-function getAiConnection(provider, override) {
+function getAiConnection(provider, override, platform = 'youtube') {
   return new Promise((resolve, reject) => {
+    if (platform === 'x') {
+      chrome.storage.local.get(['xSettings'], (data) => {
+        const settings = data?.xSettings || {};
+        try { resolve(LasDoscasAI.connection(provider, settings, override)); } catch (error) { reject(error); }
+      });
+      return;
+    }
     chrome.storage.local.get(['aiConnections', 'aiRememberKey'], (settings) => {
       try { resolve(LasDoscasAI.connection(provider, settings, override)); } catch (error) { reject(error); }
     });
   });
 }
 
-function getAiApiKey(provider, connection) {
+function getAiApiKey(provider, connection, platform = 'youtube') {
   const config = AI_PROVIDER_CONFIG[provider];
   if (!config) return Promise.resolve('');
   return new Promise((resolve) => {
-    const bindingField = `${config.keyField}BaseUrl`;
-    chrome.storage.local.get(['aiRememberKey', config.keyField, bindingField], (localData) => {
+    const keyField = platform === 'x' ? `x_${config.keyField}` : config.keyField;
+    const bindingField = `${keyField}BaseUrl`;
+    const localKeys = platform === 'x'
+      ? ['xSettings', keyField, bindingField]
+      : ['aiRememberKey', keyField, bindingField];
+    chrome.storage.local.get(localKeys, (localData) => {
       const readKey = (data) => {
         if (connection && !LasDoscasAI.keyMatchesBaseUrl(provider, connection.baseUrl, data[bindingField])) return '';
-        return String(data[config.keyField] || '').trim();
+        return String(data[keyField] || '').trim();
       };
-      if (connection?.rememberKey ?? localData.aiRememberKey) {
+      const storedRemember = platform === 'x' ? localData?.xSettings?.aiRememberKey : localData.aiRememberKey;
+      if (connection?.rememberKey ?? storedRemember) {
         resolve(readKey(localData));
         return;
       }
       const sessionStorage = chrome.storage.session || chrome.storage.local;
-      sessionStorage.get([config.keyField, bindingField], (sessionData) => {
+      sessionStorage.get([keyField, bindingField], (sessionData) => {
         resolve(readKey(sessionData || {}));
       });
     });
@@ -150,14 +169,22 @@ async function assertAiPermission(connection) {
   if (!granted) throw new Error('permission_required');
 }
 
-async function assertCurrentAiConnection(connection, apiKey) {
-  const [current, provider] = await Promise.all([getAiConnection(connection.provider), getAiProvider()]);
+async function assertCurrentAiConnection(connection, apiKey, platform = 'youtube') {
+  const [current, provider] = await Promise.all([
+    getAiConnection(connection.provider, undefined, platform),
+    getAiProvider(platform)
+  ]);
   const identity = config => LasDoscasAI.fingerprint(config.provider, { aiConnections: { [config.provider]: config } });
   if (provider !== connection.provider || identity(current) !== identity(connection) ||
-      await getAiApiKey(connection.provider, current) !== apiKey) {
+      await getAiApiKey(connection.provider, current, platform) !== apiKey) {
     throw new Error('stale_configuration');
   }
-  const enabled = await new Promise(resolve => chrome.storage.local.get(['aiEnabled'], data => resolve(data.aiEnabled)));
+  const enabled = await new Promise(resolve => {
+    const key = platform === 'x' ? 'xSettings' : 'aiEnabled';
+    chrome.storage.local.get([key], data => {
+      resolve(platform === 'x' ? data?.xSettings?.aiEnabled : data?.aiEnabled);
+    });
+  });
   if (enabled === false) throw new Error('request_cancelled');
   await assertAiPermission(current);
 }
@@ -370,15 +397,15 @@ async function translateWithOpenAICompatible(
   requestContext = {},
   connectionOverride
 ) {
-  const config = await getAiConnection(provider, connectionOverride);
+  const config = await getAiConnection(provider, connectionOverride, requestContext.platform || 'youtube');
   const isConnectionTest = apiKeyOverride !== undefined;
-  const apiKey = apiKeyOverride ?? await getAiApiKey(provider, config);
+  const apiKey = apiKeyOverride ?? await getAiApiKey(provider, config, requestContext.platform || 'youtube');
   if (!apiKey && LasDoscasAI.requiresApiKey(provider, config.baseUrl)) throw new Error('missing_key');
   await assertAiPermission(config);
 
   return queueProviderRequest(config, apiKey, requestContext.priority, async () => {
     assertAiRequestActive(requestContext);
-    if (!isConnectionTest) await assertCurrentAiConnection(config, apiKey);
+    if (!isConnectionTest) await assertCurrentAiConnection(config, apiKey, requestContext.platform || 'youtube');
     const controller = new AbortController();
     const releaseController = trackAiController(requestContext, controller);
     const timeoutId = setTimeout(() => controller.abort(), OPENAI_COMPATIBLE_TRANSLATION_TIMEOUT_MS);
@@ -474,8 +501,8 @@ async function translateWithGemini(
   requestContext = {},
   connectionOverride
 ) {
-  const connection = await getAiConnection('gemini', connectionOverride);
-  const apiKey = apiKeyOverride || await getAiApiKey('gemini', connection);
+  const connection = await getAiConnection('gemini', connectionOverride, requestContext.platform || 'youtube');
+  const apiKey = apiKeyOverride || await getAiApiKey('gemini', connection, requestContext.platform || 'youtube');
   if (!apiKey) throw new Error('missing_key');
   await assertAiPermission(connection);
 
@@ -484,7 +511,7 @@ async function translateWithGemini(
 
   const requestTask = async (model) => {
     assertAiRequestActive(requestContext);
-    if (!apiKeyOverride) await assertCurrentAiConnection(connection, apiKey);
+    if (!apiKeyOverride) await assertCurrentAiConnection(connection, apiKey, requestContext.platform || 'youtube');
     const controller = new AbortController();
     const releaseController = trackAiController(requestContext, controller);
     const timeoutId = setTimeout(() => controller.abort(), GEMINI_TRANSLATION_TIMEOUT_MS);
@@ -578,9 +605,10 @@ function getAiTranslation(
   priority = 'visible',
   requestContext = {}
 ) {
-  return getAiProvider().then(async (storedProvider) => {
+  const platform = requestContext.platform === 'x' ? 'x' : 'youtube';
+  return getAiProvider(platform).then(async (storedProvider) => {
     const provider = String(providerOverride || storedProvider || 'gemini').toLowerCase();
-    const connection = await getAiConnection(provider);
+    const connection = await getAiConnection(provider, undefined, platform);
     const fingerprint = LasDoscasAI.fingerprint(provider, { aiConnections: { [provider]: connection } });
     if (requestContext.connectionFingerprint && requestContext.connectionFingerprint !== fingerprint) throw new Error('stale_configuration');
     try {
@@ -646,6 +674,45 @@ function cacheTranslation(cacheKey, translation, sourceLength) {
 }
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === 'fetch_x_subtitle_text') {
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(String(request.url || ''));
+    } catch {
+      sendResponse({ ok: false, error: 'invalid_url' });
+      return false;
+    }
+    const isAllowedHost = parsedUrl.protocol === 'https:' && /(?:^|\.)twimg\.com$/i.test(parsedUrl.hostname);
+    const isSubtitlePath = /\.(?:vtt|m3u8)(?:$|\?)/i.test(parsedUrl.pathname + parsedUrl.search) ||
+      /\/subtitles\//i.test(parsedUrl.pathname);
+    if (!isAllowedHost || !isSubtitlePath) {
+      sendResponse({ ok: false, error: 'disallowed_url' });
+      return false;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    fetch(parsedUrl.href, { signal: controller.signal })
+      .then(async (res) => {
+        clearTimeout(timer);
+        if (!res.ok) {
+          sendResponse({ ok: false, status: res.status });
+          return;
+        }
+        const text = await res.text();
+        if (text.length > 2 * 1024 * 1024) {
+          sendResponse({ ok: false, error: 'payload_too_large' });
+          return;
+        }
+        sendResponse({ ok: true, text });
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        sendResponse({ ok: false, error: err?.message || 'fetch_failed' });
+      });
+    return true;
+  }
+
   if (request.action === 'cancel_ai_requests') {
     const key = aiSessionKey(sender, request.aiSessionId);
     if (key) {
@@ -697,6 +764,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       provider,
       priority,
       { requestKind: request.requestKind || (isSubtitleRequest ? 'subtitle' : 'unknown'), priority,
+        platform: request.platform === 'x' ? 'x' : 'youtube',
         connectionFingerprint: request.connectionFingerprint || '', sessionKey: aiSessionKey(sender, request.aiSessionId) }
     )
       .then((result) => sendResponse(result))
@@ -825,7 +893,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       i: [[0, 'The room is bright.'], [1, 'There is a chair by the window.']]
     });
     let testedConnection;
-    const testRequest = getAiConnection(provider, request.connection).then(async (connection) => {
+    const testPlatform = request.platform === 'x' ? 'x' : 'youtube';
+    const testRequest = getAiConnection(provider, request.connection, testPlatform).then(async (connection) => {
       testedConnection = connection;
       if (!apiKey && LasDoscasAI.requiresApiKey(provider, connection.baseUrl)) throw new Error('missing_key');
       const translation = provider === 'gemini'
@@ -845,14 +914,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
-// 3. 监听浏览器快捷键
-chrome.commands.onCommand.addListener((command) => {
-  if (command === "toggle_fullscreen_settings") {
-    // 获取当前活跃的 YouTube 标签页并发送切换面板的消息
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      if (tabs[0] && tabs[0].id) {
-        chrome.tabs.sendMessage(tabs[0].id, { action: "toggle_settings_panel" });
+// 3. 点击浏览器工具栏图标时打开（或聚焦）独立双栏设置页
+chrome.action.onClicked.addListener(() => {
+  const optionsUrl = chrome.runtime.getURL('options.html');
+  chrome.tabs.query({}, (tabs) => {
+    const existing = tabs.find((tab) => tab.url && tab.url.startsWith(optionsUrl));
+    if (existing && existing.id) {
+      chrome.tabs.update(existing.id, { active: true });
+      if (existing.windowId !== undefined) {
+        chrome.windows.update(existing.windowId, { focused: true });
       }
-    });
-  }
+    } else {
+      chrome.tabs.create({ url: optionsUrl });
+    }
+  });
 });

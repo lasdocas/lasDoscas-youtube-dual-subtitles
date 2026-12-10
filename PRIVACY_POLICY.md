@@ -1,30 +1,30 @@
-# Privacy Policy for lasDoscas - YouTube™ Dual Subtitles
+# Privacy Policy for lasDoscas - Dual Subtitles for YouTube & X
 
-Last updated: 2026-12-05
+Last updated: 2026-12-10
 
 ## 1. Overview
 
-lasDoscas provides synchronized bilingual subtitles on YouTube. The extension does not operate an analytics, advertising, tracking, or developer-controlled data collection service.
+lasDoscas provides synchronized bilingual subtitles on YouTube and X (`x.com` / `twitter.com`). The extension does not operate an analytics, advertising, tracking, or developer-controlled data collection service.
 
 ## 2. Data Stored in the Browser
 
 The extension uses Chrome's storage APIs to store:
 
-- Subtitle display, language, appearance, and other extension preferences.
-- AI provider, API base URL, model, JSON mode, enablement, fallback, and rate-limit settings.
+- Subtitle display, language, appearance, and other extension preferences, stored independently for YouTube and X (only UI language and light/dark theme are shared globally).
+- Independent YouTube and X AI provider, API base URL, model, JSON mode, enablement, fallback, and rate-limit settings.
 - Sanitized connection diagnostics (such as an HTTP status and provider error message), retained for the browser session when session storage is available.
 - Source captions and translation results cached by video, caption track, language, and translation provider to reduce repeated requests.
-- User-provided AI API keys.
+- User-provided AI API keys, stored independently per platform (YouTube and X) and per provider.
 
-AI API keys are stored in browser session storage by default. A key is stored persistently in local browser storage only when the user enables the “Remember key” option for that provider. Users can remove a selected provider's key through the extension settings.
+AI API keys are stored in browser session storage by default. A key is stored persistently in local browser storage only when the user enables the “Remember key” option for that provider on that platform. Users can remove a selected provider's key through the extension settings.
 
 This locally stored data is not sent to the extension developer.
 
 ## 3. Translation Services
 
-When standard translation is needed and a translated YouTube caption track is unavailable, the extension may send caption text and the target language to the Google Translate service.
+When standard translation is needed—such as when a translated YouTube caption track is unavailable, or when translating soft subtitles on X—the extension may send caption text and the target language to the Google Translate service.
 
-When the user explicitly enables optional AI enhancement, the extension sends the caption text, up to three nearby captions used as translation context, the source and target languages, and, when required, the user's API key directly to the selected provider:
+When the user explicitly enables optional AI enhancement for YouTube or X, the extension sends the caption text, up to three nearby captions used as translation context, the source and target languages, and, when required, the user's API key directly to the selected provider for that platform:
 
 - Anthropic - Claude
 - OpenAI - ChatGPT
@@ -32,9 +32,9 @@ When the user explicitly enables optional AI enhancement, the extension sends th
 - SpaceXAI - Grok
 - Meta - Muse
 - Deepseek
+- Bilibili - Index-Translate
 - Alibaba - Qwen
 - Xiaomi - Mimo
-- Bilibili - Index-Translate
 - Groq
 - OpenRouter
 - A user-configured compatible API endpoint
@@ -51,9 +51,13 @@ If you configure the official Index-Translate local proxy, the extension request
 
 When OpenRouter is selected, submitted data may also be processed by the underlying model provider used by OpenRouter. Translation and AI providers may process or retain request data according to their own terms and privacy policies.
 
-## 4. YouTube Access
+## 4. YouTube and X Access
 
-The extension accesses YouTube video pages to identify available caption tracks, download caption data, synchronize subtitles with video playback, and display the bilingual subtitle interface. The extension does not send the user's YouTube account information or browsing history to the extension developer.
+The extension accesses YouTube video pages to identify available caption tracks, download caption data, synchronize subtitles with video playback, and display the bilingual subtitle interface.
+
+On X (`x.com` / `twitter.com`), the extension inspects video playback metadata and accesses X's media subtitle host (`video.twimg.com`) to detect and retrieve available WebVTT or HLS soft subtitle tracks, synchronize subtitles with video playback, and render the bilingual subtitle interface and in-player controls.
+
+The extension does not send the user's YouTube or X account information or browsing history to the extension developer.
 
 ## 5. Data Sharing and Sale
 

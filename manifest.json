@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "4.4.3",
+  "version": "4.7.5",
   "description": "__MSG_extDesc__",
   "default_locale": "en",
   "author": "lasdocas",
@@ -22,7 +22,12 @@
     "https://index-translate.bilibili.com/*",
     "https://dashscope.aliyuncs.com/*",
     "https://dashscope-intl.aliyuncs.com/*",
-    "*://*.youtube.com/*"
+    "*://*.youtube.com/*",
+    "*://x.com/*",
+    "*://*.x.com/*",
+    "*://twitter.com/*",
+    "*://*.twitter.com/*",
+    "https://video.twimg.com/*"
   ],
   "optional_host_permissions": [
     "http://127.0.0.1/*",
@@ -47,7 +52,11 @@
         "ai_standby.svg"
       ],
       "matches": [
-        "*://*.youtube.com/*"
+        "*://*.youtube.com/*",
+        "*://x.com/*",
+        "*://*.x.com/*",
+        "*://twitter.com/*",
+        "*://*.twitter.com/*"
       ]
     }
   ],
@@ -60,20 +69,10 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_popup": "popup.html",
     "default_icon": {
       "16": "icon16.png",
       "48": "icon48.png",
       "128": "icon128.png"
-    }
-  },
-  "commands": {
-    "toggle_fullscreen_settings": {
-      "suggested_key": {
-        "default": "Alt+Shift+S",
-        "mac": "Alt+Shift+S"
-      },
-      "description": "__MSG_commandToggleDesc__"
     }
   },
   "content_scripts": [
@@ -101,6 +100,41 @@
       ],
       "run_at": "document_idle",
       "world": "ISOLATED"
+    },
+    {
+      "matches": [
+        "*://x.com/*",
+        "*://*.x.com/*",
+        "*://twitter.com/*",
+        "*://*.twitter.com/*"
+      ],
+      "js": [
+        "x-page-bridge.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://x.com/*",
+        "*://*.x.com/*",
+        "*://twitter.com/*",
+        "*://*.twitter.com/*"
+      ],
+      "js": [
+        "localization.js",
+        "ai-config.js",
+        "x-content.js"
+      ],
+      "css": [
+        "style.css"
+      ],
+      "run_at": "document_idle",
+      "world": "ISOLATED"
     }
-  ]
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }

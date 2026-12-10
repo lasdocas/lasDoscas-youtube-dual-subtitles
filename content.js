@@ -509,7 +509,7 @@ let currentSettings = {
   fsBgStyle: 'none',
   fsBgOpacity: '75',
   aiEnabled: false,
-  aiProvider: 'bilibiliindextranslate',
+  aiProvider: 'gemini',
   aiConnections: {},
   aiFallback: true,
   uiLang: getDefaultUiLang()
@@ -1199,6 +1199,7 @@ function triggerLayoutUpdate() {
 
 document.addEventListener('fullscreenchange', () => {
   if (!checkContext() || isOrphaned) return;
+  removeFullscreenSettings();
   triggerLayoutUpdate();
 });
 
@@ -4177,7 +4178,7 @@ function toggleFullscreenSettings() {
   }
 
   fullscreenSettingsIframe = document.createElement('iframe');
-  fullscreenSettingsIframe.src = chrome.runtime.getURL('popup.html');
+  fullscreenSettingsIframe.src = chrome.runtime.getURL('popup.html?platform=youtube');
   fullscreenSettingsIframe.setAttribute('id', 'lasdoscas-fullscreen-iframe');
   
   fullscreenSettingsIframe.style.setProperty('position', 'absolute', 'important');
