@@ -384,12 +384,52 @@
         ].join('|')
       : `${videoId}|none|${captionsEnabled ? 'captions:on' : 'captions:off'}|${autoTranslationKey}`;
 
+    const isTrackManual = (track) => Boolean(
+      track && track.kind !== 'asr' && !safeVssId(track).startsWith('a.')
+    );
+    const baseLang = (code) => String(code || '').toLowerCase().split('-')[0];
+    const selectedIsAsr = Boolean(
+      normalizedTrack && (normalizedTrack.kind === 'asr' || String(normalizedTrack.vssId || '').startsWith('a.'))
+    );
+
+    let recommendedManualTrack = null;
+    if (selectedIsAsr && normalizedTrack?.languageCode && captionTracks.length) {
+      const targetBase = baseLang(normalizedTrack.languageCode);
+      const exactManual = captionTracks.find(
+        (t) => isTrackManual(t) && getTrackLanguageCode(t).toLowerCase() === normalizedTrack.languageCode.toLowerCase()
+      );
+      const sameBaseManual = exactManual || captionTracks.find(
+        (t) => isTrackManual(t) && baseLang(getTrackLanguageCode(t)) === targetBase
+      );
+      if (sameBaseManual) recommendedManualTrack = normalizeTrack(sameBaseManual);
+    }
+
+    let recommendedSourceTrack = null;
+    if (captionTracks.length) {
+      const preferredLang = normalizedTrack?.languageCode || '';
+      const preferredBase = baseLang(preferredLang);
+      const manualTracks = captionTracks.filter(isTrackManual);
+      const bestManual =
+        (preferredLang && manualTracks.find((t) => getTrackLanguageCode(t).toLowerCase() === preferredLang.toLowerCase())) ||
+        (preferredBase && manualTracks.find((t) => baseLang(getTrackLanguageCode(t)) === preferredBase)) ||
+        manualTracks[0] ||
+        null;
+      const bestAsr =
+        (preferredLang && captionTracks.find((t) => !isTrackManual(t) && getTrackLanguageCode(t).toLowerCase() === preferredLang.toLowerCase())) ||
+        (preferredBase && captionTracks.find((t) => !isTrackManual(t) && baseLang(getTrackLanguageCode(t)) === preferredBase)) ||
+        captionTracks[0] ||
+        null;
+      recommendedSourceTrack = normalizeTrack(bestManual || bestAsr);
+    }
+
     return {
       videoId,
       videoTitle,
       publishDate,
       trackKey,
       selectedTrack: normalizedTrack,
+      recommendedManualTrack,
+      recommendedSourceTrack,
       captionsEnabled,
       captionTracksKnown,
       trackCount: captionTracks.length,
@@ -398,17 +438,77 @@
     };
   }
 
+  function switchCaptionTrack(requestedTrack) {
+    const moviePlayer = getMoviePlayerElement();
+    if (!moviePlayer || typeof moviePlayer.setOption !== 'function' || !requestedTrack) return false;
+    try {
+      const liveTracklist = moviePlayer.getOption?.('captions', 'tracklist');
+      const tracks = Array.isArray(liveTracklist) && liveTracklist.length ? liveTracklist : [];
+      const reqVssId = String(requestedTrack.vssId || '').trim();
+      const reqLang = String(requestedTrack.languageCode || '').trim().toLowerCase();
+      const reqKind = String(requestedTrack.kind || '').trim();
+
+      const matched =
+        (reqVssId && tracks.find((t) => safeVssId(t) === reqVssId)) ||
+        (reqLang && tracks.find((t) =>
+          getTrackLanguageCode(t).toLowerCase() === reqLang &&
+          (reqKind ? String(t.kind || '') === reqKind : (t.kind !== 'asr' && !safeVssId(t).startsWith('a.')))
+        )) ||
+        (reqLang && tracks.find((t) => getTrackLanguageCode(t).toLowerCase() === reqLang)) ||
+        null;
+
+      const nextTrack = matched ? { ...matched } : {
+        languageCode: requestedTrack.languageCode || 'en',
+        vssId: requestedTrack.vssId || '',
+        kind: requestedTrack.kind || ''
+      };
+      delete nextTrack.translationLanguage;
+      delete nextTrack.translation_language;
+      delete nextTrack.isTranslated;
+      delete nextTrack.is_translated;
+      delete nextTrack.tlang;
+
+      moviePlayer.setOption('captions', 'track', nextTrack);
+      try {
+        moviePlayer.setOption('captions', 'translationLanguage', null);
+      } catch {
+        // Ignore if player rejects null translationLanguage.
+      }
+      observedTranslationLanguageCode = '';
+      lastActiveTrack = nextTrack;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
     const message = event.data;
-    if (!message || message.source !== BRIDGE_SOURCE || message.type !== 'REQUEST_SNAPSHOT') return;
+    if (!message || message.source !== BRIDGE_SOURCE) return;
 
-    window.postMessage({
-      source: BRIDGE_SOURCE,
-      type: 'SNAPSHOT_RESPONSE',
-      requestId: message.requestId,
-      snapshot: getSnapshot()
-    }, window.location.origin);
+    if (message.type === 'REQUEST_SNAPSHOT') {
+      window.postMessage({
+        source: BRIDGE_SOURCE,
+        type: 'SNAPSHOT_RESPONSE',
+        requestId: message.requestId,
+        snapshot: getSnapshot()
+      }, window.location.origin);
+      return;
+    }
+
+    if (message.type === 'SWITCH_CAPTION_TRACK') {
+      const ok = switchCaptionTrack(message.track);
+      const snapshot = getSnapshot();
+      lastTrackKey = snapshot.trackKey;
+      window.postMessage({
+        source: BRIDGE_SOURCE,
+        type: 'SWITCH_CAPTION_TRACK_RESPONSE',
+        requestId: message.requestId,
+        ok,
+        snapshot
+      }, window.location.origin);
+    }
   });
 
   let lastTrackKey = '';

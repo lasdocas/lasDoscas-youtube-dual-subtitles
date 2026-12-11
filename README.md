@@ -17,12 +17,13 @@ lasDoscas 是一款免费、开源、轻量的 YouTube 与 X（Twitter）双语�
 - **独立设置页与配置备份**：点击浏览器工具栏扩展图标直接打开独立设置页（`options.html`），主体左右两栏分别展示 YouTube 与 X 的完整设置（含独立开关、AI 增强与重置按钮），右侧配有独立的「语言学习工具」与「配置备份」板块，支持 JSON 一键导出与导入配置（默认不包含 API Key，可按需勾选包含，并提供即时状态提示）。
 - **可选 AI 增强**：首次配置默认使用免 Key 的 Bilibili - Index-Translate，也支持 Anthropic - Claude、OpenAI - ChatGPT、Google - Gemini、SpaceXAI - Grok、Meta - Muse、Deepseek、Alibaba - Qwen、Xiaomi - Mimo、Groq、OpenRouter 及自定义兼容接口。AI 直接结合相邻字幕上下文翻译原文，成功后替换标准译文；失败时保留标准翻译。扩展不会强制开启 AI。
 - **低请求量的上下文批处理**：对可下载字幕按播放窗口批量增强，使用稳定 ID 映射结果，并对缺失项有限重试；YouTube 实时 ASR 仍优先保证当前字幕延迟。
-- **可靠回退与缓存**：默认在 AI 不可用时继续使用标准翻译。经过验证的译文会按视频、字幕轨、语言和服务商缓存在本机及浏览器会话存储中（MV3 后台休眠重启后仍可保留），减少重复请求。
+- **可靠回退与缓存**：默认在 AI 不可用时继续使用标准翻译。YouTube 与 X 端经过验证的译文均会按视频、字幕轨、语言和服务商持久化缓存在本机及浏览器会话存储中（页面刷新及 MV3 后台休眠重启后仍可命中），减少重复请求。
 - **55 种翻译目标语言**：根据浏览器语言智能选择默认译文语言，也可在设置中随时更改。
-- **融入播放器控件栏**：在 YouTube 与 X 视频播放器控制栏内提供 lasDoscas 图标与开关，点击图标可弹出当前平台的悬浮设置面板；进入或退出全屏时悬浮面板自动关闭。X 视频无可用字幕时仅禁用开关，图标仍可点击打开设置。
+- **融入播放器控件栏**：在 YouTube（适配新版胶囊控件栏与高分屏）与 X 播放器控制栏中紧贴 CC 按钮停靠 lasDoscas 图标与开关，点击图标可弹出当前平台的悬浮设置面板；进入或退出全屏时悬浮面板自动关闭。X 视频无可用 CC 按钮时控件自动隐藏。
 - **覆盖多种播放布局**：普通视图和影院模式在播放器下方显示字幕，全屏模式在播放器底部显示；X 端额外提供更大的全屏字号调节范围（上限 `3.25`，步长 `0.1`）。
 - **复制当前字幕**：悬停字幕区域时复制按钮常驻显示，点击只复制当前原文；按住 `Shift` 点击可同时复制视频标题、发布日期（若可用）、视频链接和带时间戳的字幕。当前无字幕时按钮置灰提示且不会覆盖剪贴板。
-- **语言学习工具（按平台可选）**：可在独立设置页为 YouTube 与 X 分别勾选开启（默认关闭）。开启后，字幕区域复制按钮左侧会显示「隐藏/显示译文」按钮（与设置面板的「第二字幕（译文）」开关双向联动）及「导出双语字幕」按钮（点击弹出 `SRT` / `TXT` 菜单）。
+- **语言学习工具（按平台可选）**：可在独立设置页为 YouTube 与 X 分别勾选开启（默认关闭）。开启后，字幕区域复制按钮左侧会显示「临时隐藏/显示译文」眼睛按钮（与设置面板开关解耦，临时隐藏时后台继续 AI 翻译与缓存，且绿色斜杠眼睛图标常驻方便随时恢复）及「导出字幕」按钮（支持导出「双语」与「仅原文」`.srt` / `.txt`，顶部实时显示翻译进度并在全部译完后展示绿色对勾，未译完前双语按钮置灰保护）。
+- **YouTube 智能字幕轨检测与一键切换**：当视频默认使用自动生成字幕但存在同语种人工字幕时，未开 AI 会正常翻译并悬浮提示一键切换，开启 AI 则先暂停 AI 请求并给出「切换 / 取消」二选一，避免浪费 AI 额度；当处于 YouTube 自动翻译或未打开 CC 时，字幕栏内居中直接提供一键「切换」至原始字幕或「打开」CC 按钮。
 - **完整样式设置**：可分别控制原文和译文的显示、字号、粗体及颜色，并独立设置全屏字号、背景样式和背景透明度。
 - **即时保存**：开关、语言和样式设置会立即保存到本机，不再需要点击“应用”。重置操作提供短暂的撤销机会。
 - **三语设置界面**：支持简体中文、English 和 Español，并提供浅色、深色主题。
@@ -46,12 +47,12 @@ lasDoscas 是一款免费、开源、轻量的 YouTube 与 X（Twitter）双语�
 
 #### YouTube
 1. 打开一个带字幕的 YouTube 视频。
-2. 在 YouTube 字幕菜单中选择原始字幕轨或“自动生成”字幕轨。请勿选择 YouTube 自带的“自动翻译”轨道，lasDoscas 需要原始字幕来生成双语内容。
+2. 在 YouTube 字幕菜单中选择原始字幕轨或“自动生成”字幕轨（若当前处于未开 CC 或 YouTube 自动翻译状态，可直接点击字幕栏内的「打开」或「切换」按钮一键处理；若默认自动字幕存在同语种人工字幕，也可通过上方提示条一键切换）。
 3. 使用播放器控制栏中的 lasDoscas 开关启用扩展，点击左侧图标可打开 YouTube 悬浮设置面板。
 
 #### X（Twitter）
 1. 打开一个包含软字幕的 X 视频。
-2. 使用播放器控制栏最右侧的 lasDoscas 开关启用双语字幕，点击左侧图标可打开 X 悬浮设置面板。
+2. 使用播放器控制栏中紧贴 CC 按钮右侧的 lasDoscas 开关启用双语字幕，点击左侧图标可打开 X 悬浮设置面板。
 
 #### 独立设置页
 - 点击浏览器工具栏中的扩展图标，即可打开左右双栏设置页，同时查看并分别调整 YouTube 与 X 的全部设置。所有改动即时生效并保存在本机。
@@ -78,8 +79,8 @@ Alibaba - Qwen 默认北京地域；其他地域或工作空间需要对应地�
 
 - **点击复制按钮**：复制当前原文字幕，不含时间戳（悬停字幕区时常驻，无字幕时置灰且不覆盖剪贴板）。
 - **按住 `Shift` 点击复制按钮**：复制视频标题、发布日期（若平台提供）、标准视频链接以及带时间戳的当前原文字幕。
-- **隐藏/显示译文**（需在设置页按平台开启语言学习工具）：点击字幕栏眼睛图标即可快速切换译文显示，并与设置面板的「第二字幕（译文）」开关保持同步。
-- **导出双语字幕**（需在设置页按平台开启语言学习工具）：点击下载图标弹出菜单，可一键导出当前视频的双语 `.srt` 或 `.txt` 字幕文件。
+- **临时隐藏/显示译文**（需在设置页按平台开启语言学习工具）：点击字幕栏眼睛图标即可临时隐藏译文用于听力练习，不影响后台 AI 继续翻译与缓存，隐藏期间带斜杠的绿色眼睛图标保持常驻显示；如需彻底关闭译文并停止调度新的 AI 批次，请在设置面板关闭「第二字幕（译文）」。
+- **导出字幕**（需在设置页按平台开启语言学习工具）：点击下载图标弹出固定宽度的导出菜单，顶部居中显示实时翻译进度（全部译完后带绿色实心对勾），支持导出「双语」与「仅原文」`.srt` 或 `.txt` 文件（未全部译完前双语导出按钮自动置灰）。
 
 ### 使用提示
 
@@ -102,12 +103,13 @@ lasDoscas is a free, open-source, lightweight dual-subtitle extension for YouTub
 - **Side-by-side Settings page & Backup**: Clicking the browser toolbar icon opens a dedicated Settings page (`options.html`) displaying complete YouTube and X configurations side by side, accompanied by dedicated **Language Learning Tools** and **Backup & Restore** panels on the right for per-platform learning controls and JSON export/import (excluding API keys by default, with an optional **Include API keys** checkbox and inline status feedback).
 - **Optional AI enhancement**: First-time setup defaults to Bilibili - Index-Translate's free public API, which requires no key. Anthropic - Claude, OpenAI - ChatGPT, Google - Gemini, SpaceXAI - Grok, Meta - Muse, Deepseek, Alibaba - Qwen, Xiaomi - Mimo, Groq, OpenRouter, and custom compatible APIs are also supported. Valid AI translations replace the standard result, while the standard translation remains available when AI fails. AI is not enabled automatically.
 - **Context-aware batching with fewer requests**: Downloadable tracks are enhanced in playback-sized batches with stable result IDs and bounded retries; YouTube live ASR continues to prioritize current-caption latency.
-- **Fallback and local caching**: Standard translation remains available by default when AI is unavailable. Validated translations are cached locally and persisted in browser session storage (surviving MV3 service worker restarts) by video, track, language, and provider to avoid duplicate requests.
+- **Fallback and local caching**: Standard translation remains available by default when AI is unavailable. Validated translations on both YouTube and X are persisted in local storage and browser session storage (surviving page reloads and MV3 service worker restarts) by video, track, language, and provider to avoid duplicate requests.
 - **55 translation languages**: Select any supported target language; new installations use a smart default based on the browser language.
-- **In-player controls**: Enable or disable lasDoscas and open platform-specific floating settings directly from the YouTube or X player control bar. The floating panel closes automatically when entering or exiting fullscreen. On X videos without captions, only the toggle switch is disabled while the settings icon remains clickable.
+- **In-player controls**: Docks cleanly right next to the native CC button on both YouTube (supporting the frosted pill bar and big-mode layouts) and X, letting you toggle subtitles or open platform-specific floating settings without leaving the video. The floating panel closes automatically when entering or exiting fullscreen, and X controls stay hidden on videos without a CC button.
 - **All player layouts**: Supports default view, theater mode (YouTube), and fullscreen, with an extended fullscreen font size range on X (`0.75`–`3.25`, step `0.1`).
 - **Subtitle copy tools**: The copy button stays visible whenever you hover over the subtitle area. Click to copy the source caption text, or hold `Shift` while clicking to include the video title, publication date when available, canonical URL, and timestamped caption. When no caption is active, the button appears dimmed and will not overwrite your clipboard.
-- **Language learning tools (per-platform optional)**: Independently enable for YouTube and/or X in the Settings page (off by default). Adds a quick **Hide/Show translation** toggle (bidirectionally synced with the settings panel's translated caption switch) and a bilingual subtitle export menu (`.srt` / `.txt`) to the left of the copy button.
+- **Language learning tools (per-platform optional)**: Independently enable for YouTube and/or X in the Settings page (off by default). Adds a **Temporarily hide/Show translation** eye button (decoupled from the Settings toggle so AI keeps translating/caching in the background, with the slashed green eye staying visible for quick restore) and a fixed-width subtitle export menu supporting both **Dual** and **Original** `.srt` / `.txt` downloads with a live translation counter and green checkmark at 100% completion.
+- **YouTube smart caption detection & one-click switching**: Detects when a same-language manual track exists alongside auto-generated captions (non-blocking banner when AI is off; pauses AI with **Switch / Cancel** when AI is on to avoid wasting tokens) and provides centered one-click **Switch** (from YouTube Auto-translate) and **Turn on** (when CC is off) prompts directly inside the subtitle bar.
 - **Detailed styling**: Choose a global font; configure each row's visibility, size, weight, color, and fullscreen size; and select a fullscreen background mode and opacity.
 - **Instant saving**: Every setting is saved locally as soon as it changes. Reset includes a short undo window.
 - **Trilingual settings UI**: English, Simplified Chinese, and Spanish, with light and dark themes.
@@ -131,12 +133,12 @@ lasDoscas is a free, open-source, lightweight dual-subtitle extension for YouTub
 
 #### YouTube
 1. Open a YouTube video that provides captions.
-2. In YouTube's caption menu, select an original caption track or an auto-generated track. Do not select YouTube's own **Auto-translate** track; lasDoscas needs the source track to build its bilingual output.
+2. Select an original or auto-generated caption track (if CC is off or YouTube **Auto-translate** is active, click **Turn on** or **Switch** directly inside the subtitle bar; when a same-language manual track is available alongside auto-generated captions, use the floating prompt to switch in one click).
 3. Turn on lasDoscas from the switch in the player controls; click the lasDoscas icon to open YouTube's floating settings panel.
 
 #### X (Twitter)
 1. Open an X video that includes soft subtitles.
-2. Turn on lasDoscas from the switch at the rightmost end of the player control bar; click the lasDoscas icon to open X's floating settings panel.
+2. Turn on lasDoscas from the switch right next to the CC button in the player control bar; click the lasDoscas icon to open X's floating settings panel.
 
 #### Settings Page
 - Click the browser toolbar icon anytime to open the two-column Settings page and customize YouTube and X independently. Changes apply and save immediately.
@@ -163,8 +165,8 @@ Alibaba - Qwen defaults to Beijing; other regions/workspaces require matching UR
 
 - **Click the copy button**: Copies the current source caption without a timestamp (stays visible on hover; dimmed with a tooltip when no caption is active without clearing your clipboard).
 - **`Shift` + click the copy button**: Copies the video title, publication date when available, canonical video URL, and timestamped source caption.
-- **Hide/Show translation** (when enabled per platform in Settings): Click the eye icon on the subtitle bar to toggle the translated line, staying in sync with the settings panel switch.
-- **Export bilingual subtitles** (when enabled per platform in Settings): Click the download icon to open the popover menu and save bilingual subtitles as `.srt` or `.txt`.
+- **Temporarily hide/Show translation** (when enabled per platform in Settings): Click the eye icon on the subtitle bar to visually hide the translated line while AI continues translating and caching in the background; the slashed green eye remains visible for one-click restore. Turning off the translated subtitle in Settings stops scheduling new AI batches.
+- **Export subtitles** (when enabled per platform in Settings): Click the download icon to open the popover menu showing live translation progress (with a green checkmark once 100% translated) and download **Dual** (enabled once fully translated) or **Original** `.srt` / `.txt` files.
 
 ### Notes
 
@@ -187,12 +189,13 @@ lasDoscas es una extensión gratuita, de código abierto y ligera de subtítulos
 - **Página de configuración y copia de seguridad**: Pulsar el icono de la extensión en la barra del navegador abre `options.html`, con YouTube y X lado a lado junto a paneles independientes de **Herramientas de aprendizaje** y **Copia de seguridad** a la derecha para exportar e importar ajustes en JSON (sin claves API por defecto, con casilla opcional **Incluir claves API** y avisos de estado).
 - **Mejora con IA opcional**: La primera configuración selecciona Bilibili - Index-Translate, cuya API pública oficial no requiere clave. También admite Anthropic - Claude, OpenAI - ChatGPT, Google - Gemini, SpaceXAI - Grok, Meta - Muse, Deepseek, Alibaba - Qwen, Xiaomi - Mimo, Groq, OpenRouter y API compatibles personalizadas. Las traducciones de IA válidas sustituyen la traducción estándar, que permanece disponible cuando falla la IA. La IA no se activa automáticamente.
 - **Procesamiento contextual por lotes**: Las pistas descargables se mejoran en lotes ajustados a la reproducción, con identificadores estables y reintentos limitados; el ASR en vivo de YouTube sigue priorizando la latencia del subtítulo actual.
-- **Respaldo y caché local**: De forma predeterminada se conserva la traducción estándar si la IA no está disponible. Las traducciones validadas se guardan en caché local y de sesión (manteniéndose incluso tras suspender el service worker de MV3) por video, pista, idioma y proveedor para evitar solicitudes repetidas.
+- **Respaldo y caché local**: De forma predeterminada se conserva la traducción estándar si la IA no está disponible. Las traducciones validadas tanto en YouTube como en X se guardan de forma persistente en el almacenamiento local y de sesión (manteniéndose tras recargar la página o suspender el service worker de MV3) por video, pista, idioma y proveedor.
 - **55 idiomas de traducción**: Permite elegir el idioma de destino y selecciona un valor inicial inteligente según el idioma del navegador.
-- **Controles dentro del reproductor**: Activa o desactiva lasDoscas y abre la configuración flotante directamente desde los controles de YouTube o X. El panel flotante se cierra automáticamente al entrar o salir de pantalla completa. En videos de X sin subtítulos, solo se desactiva el interruptor mientras el icono sigue permitiendo abrir los ajustes.
+- **Controles dentro del reproductor**: Se integra justo junto al botón CC nativo en YouTube (compatible con la nueva barra de controles y el modo grande) y en X, permitiendo activar subtítulos o abrir la configuración flotante sin salir del video. El panel flotante se cierra al entrar o salir de pantalla completa, y en X los controles se ocultan si el video no tiene botón CC.
 - **Todos los modos de visualización**: Compatible con la vista predeterminada, el modo cine (YouTube) y la pantalla completa, con rango ampliado de tamaño de fuente en pantalla completa para X (`0.75`–`3.25`, paso `0.1`).
 - **Copia de subtítulos**: El botón de copia permanece visible al pasar el cursor sobre el área de subtítulos. Púlsalo para copiar el texto original sin marca de tiempo, o mantén `Shift` al pulsar para añadir el título, la fecha de publicación si está disponible, el enlace del video y el subtítulo con su marca de tiempo. Cuando no hay subtítulo activo, el botón aparece atenuado y no sobrescribe el portapapeles.
-- **Herramientas de aprendizaje de idiomas (opcional por plataforma)**: Actívalas por separado para YouTube y/o X desde la página de configuración (desactivadas por defecto). Añade a la izquierda del botón de copia un acceso rápido para **Ocultar/Mostrar traducción** (sincronizado con el interruptor del panel de ajustes) y un menú para exportar subtítulos bilingües en `.srt` o `.txt`.
+- **Herramientas de aprendizaje de idiomas (opcional por plataforma)**: Actívalas por separado para YouTube y/o X desde la página de configuración (desactivadas por defecto). Añade un botón de **Ocultar temporalmente / Mostrar traducción** (independiente del interruptor de ajustes para que la IA siga traduciendo en segundo plano, manteniendo visible el icono verde tachado para restaurar al instante) y un menú de exportación para subtítulos **Dual** y **Original** en `.srt` / `.txt` con contador de progreso y marca verde al llegar al 100%.
+- **Detección inteligente de subtítulos y cambio en un clic en YouTube**: Detecta si existe una pista manual del mismo idioma cuando YouTube usa subtítulos automáticos (aviso no bloqueante sin IA; pausa la IA con **Cambiar / Cancelar** cuando la IA está activa) y ofrece botones centrados en la barra de subtítulos para **Cambiar** desde la traducción automática de YouTube o **Activar** CC en un clic.
 - **Estilos detallados**: Configura por separado la visibilidad, el tamaño, la negrita y el color del original y la traducción, además del tamaño y el fondo en pantalla completa.
 - **Guardado inmediato**: Cada cambio se guarda localmente en el momento. La acción de restablecer incluye un breve periodo para deshacerla.
 - **Interfaz trilingüe**: Español, English y chino simplificado, con temas claro y oscuro.
@@ -216,12 +219,12 @@ lasDoscas es una extensión gratuita, de código abierto y ligera de subtítulos
 
 #### YouTube
 1. Abre un video de YouTube que tenga subtítulos.
-2. En el menú de subtítulos de YouTube, selecciona una pista original o una pista generada automáticamente. No selecciones la pista **Traducir automáticamente** de YouTube; lasDoscas necesita la pista original para crear el resultado bilingüe.
+2. Selecciona una pista original o generada automáticamente (si CC está desactivado o usas la traducción automática de YouTube, pulsa **Activar** o **Cambiar** directamente en la barra de subtítulos; si hay una pista manual del mismo idioma junto a subtítulos automáticos, usa el aviso superior para cambiar en un clic).
 3. Activa lasDoscas desde el interruptor del reproductor; pulsa el icono de lasDoscas para abrir el panel flotante de YouTube.
 
 #### X (Twitter)
 1. Abre un video de X que incluya subtítulos suaves.
-2. Activa lasDoscas desde el interruptor situado en el extremo derecho de los controles del reproductor; pulsa el icono para abrir el panel flotante de X.
+2. Activa lasDoscas desde el interruptor situado junto al botón CC en los controles del reproductor; pulsa el icono para abrir el panel flotante de X.
 
 #### Página de configuración
 - Pulsa el icono de la extensión en la barra del navegador para abrir la página de configuración de dos columnas y ajustar YouTube y X por separado. Los cambios se aplican y guardan inmediatamente.
@@ -248,8 +251,8 @@ Alibaba - Qwen usa Pekín por defecto. Otras regiones requieren dirección y cla
 
 - **Pulsa el botón de copia**: Copia el subtítulo original actual sin marca de tiempo (siempre visible al pasar el cursor; atenuado sin sobrescribir el portapapeles cuando no hay subtítulo).
 - **`Shift` + botón de copia**: Copia el título, la fecha de publicación si está disponible, la URL del video y el subtítulo original con su marca de tiempo.
-- **Ocultar/Mostrar traducción** (al activarlo por plataforma en Ajustes): Pulsa el icono del ojo en la barra de subtítulos para alternar la traducción, sincronizado con el interruptor del panel de ajustes.
-- **Exportar subtítulos bilingües** (al activarlo por plataforma en Ajustes): Pulsa el icono de descarga para abrir el menú y guardar los subtítulos bilingües en `.srt` o `.txt`.
+- **Ocultar temporalmente / Mostrar traducción** (al activarlo por plataforma en Ajustes): Pulsa el icono del ojo en la barra de subtítulos para ocultar visualmente la traducción sin detener la traducción ni la caché de IA en segundo plano; el ojo verde tachado permanece visible para restaurarla con un clic. Desactivar la traducción desde Ajustes detiene la programación de nuevos lotes de IA.
+- **Exportar subtítulos** (al activarlo por plataforma en Ajustes): Pulsa el icono de descarga para ver el progreso de traducción (con marca verde al completarse) y guardar archivos `.srt` o `.txt` **Dual** (habilitados al 100%) u **Original**.
 
 ### Notas
 

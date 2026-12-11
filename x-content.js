@@ -3,6 +3,10 @@
 
   const X_BRIDGE_SOURCE = 'lasdoscas-x-bridge-v1';
   const X_SETTINGS_STORAGE_KEY = 'xSettings';
+  const X_SUBTITLE_CACHE_VERSION = 1;
+  const X_SUBTITLE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  const X_SUBTITLE_CACHE_MAX_CUES = 1500;
+  const X_SUBTITLE_CACHE_SAVE_DEBOUNCE_MS = 1000;
   const AI_BATCH_PAYLOAD_PREFIX = 'LASDOSCAS_BATCH_V2\n';
   const AI_TRANSLATION_BATCH_CUE_LIMIT = 36;
   const AI_TRANSLATION_VISIBLE_BATCH_CUE_LIMIT = 4;
@@ -23,6 +27,7 @@
   let isOrphaned = false;
   let fullscreenSettingsIframe = null;
   let isShiftPressed = false;
+  let isTransTemporarilyHidden = false;
   let copyFeedbackTimer = null;
 
   const {
@@ -578,6 +583,26 @@
     return getVideoPlayerContainer(video);
   }
 
+  const X_CONTROL_CC_LABEL_RE = /\b(cc|closed captions?|captions?|subtitles?)\b|字幕|subt[íi]tulos|untertitel|sous-titres|자막|legendas|субтитры|sottotitoli|الترجمة/i;
+
+  function findXCCButton(candidates) {
+    for (const btn of candidates) {
+      const testId = String(btn.getAttribute('data-testid') || '').toLowerCase();
+      if (testId.includes('caption') || testId.includes('subtitle')) {
+        return btn;
+      }
+      const label = [
+        btn.getAttribute('aria-label') || '',
+        btn.getAttribute('title') || '',
+        btn.textContent || ''
+      ].join(' ').trim();
+      if (label && X_CONTROL_CC_LABEL_RE.test(label)) {
+        return btn;
+      }
+    }
+    return null;
+  }
+
   function findXControlBarContext(video) {
     const playerContainer = getEffectiveControlRoot(video);
     if (!playerContainer) return null;
@@ -593,18 +618,13 @@
       return true;
     });
 
-    if (!candidates.length) return null;
+    if (!candidates.length) return { playerContainer, barContainer: null, ccAnchor: null };
 
-    const rightHalfThreshold = playerRect.left + playerRect.width * 0.45;
-    const rightCandidates = candidates.filter((btn) => btn.getBoundingClientRect().left >= rightHalfThreshold);
-    const pool = rightCandidates.length ? rightCandidates : candidates;
+    const ccBtn = findXCCButton(candidates);
+    if (!ccBtn) return { playerContainer, barContainer: null, ccAnchor: null };
 
-    // Pick the rightmost control button in the bottom bar so we always append to the far right
-    pool.sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right);
-    const anchorBtn = pool[0];
-    if (!anchorBtn) return null;
-
-    let barContainer = anchorBtn.parentElement;
+    let barContainer = ccBtn.parentElement;
+    let ccAnchor = ccBtn;
     while (barContainer && barContainer !== playerContainer) {
       const style = window.getComputedStyle(barContainer);
       const isHorizontalFlex =
@@ -613,15 +633,17 @@
       if (isHorizontalFlex && barContainer.children.length >= 2) {
         break;
       }
+      ccAnchor = barContainer;
       barContainer = barContainer.parentElement;
     }
 
     if (!barContainer || barContainer === playerContainer) {
-      barContainer = anchorBtn.parentElement;
+      barContainer = ccBtn.parentElement;
+      ccAnchor = ccBtn;
     }
-    if (!barContainer) return null;
+    if (!barContainer) return { playerContainer, barContainer: null, ccAnchor: null };
 
-    return { playerContainer, barContainer };
+    return { playerContainer, barContainer, ccAnchor };
   }
 
   function updateXControlSwitchState(control, video) {
@@ -654,8 +676,14 @@
     const ctx = findXControlBarContext(video);
     if (!ctx) return false;
 
-    const { playerContainer, barContainer } = ctx;
+    const { playerContainer, barContainer, ccAnchor } = ctx;
     let control = playerContainer.querySelector('.lasdoscas-player-control[data-platform="x"]');
+
+    // Hide plugin control on X videos without a native CC button
+    if (!barContainer || !ccAnchor) {
+      if (control) control.remove();
+      return false;
+    }
 
     if (!control) {
       control = document.createElement('div');
@@ -665,7 +693,7 @@
       control.setAttribute('aria-label', 'lasDoscas controls');
       control.innerHTML = `
         <button type="button" class="lasdoscas-player-icon" aria-label="lasDoscas settings" title="lasDoscas settings">
-          <img alt="" src="${chrome.runtime.getURL('icon48.png')}">
+          <img alt="" width="20" height="20" src="${chrome.runtime.getURL('icon48.png')}">
         </button>
         <label class="lasdoscas-player-switch" title="Toggle lasDoscas subtitles">
           <input type="checkbox" aria-label="Toggle lasDoscas subtitles">
@@ -701,8 +729,8 @@
       }
     }
 
-    if (control.parentElement !== barContainer || control.nextElementSibling !== null) {
-      barContainer.appendChild(control);
+    if (control.parentElement !== barContainer || control.previousElementSibling !== ccAnchor) {
+      barContainer.insertBefore(control, ccAnchor.nextSibling);
     }
 
     updateXControlSwitchState(control, video);
@@ -790,6 +818,9 @@
         renderedCueIndex: -1,
         renderedTranslation: '',
         renderedAiState: '',
+        loadedCacheKey: '',
+        cacheLoadPromise: null,
+        cacheSaveTimer: null,
         wrapper: null
       };
       videoSessions.set(video, session);
@@ -838,6 +869,113 @@
   }
 
   // ==========================================
+  // Persistent Subtitle Translation Cache (X)
+  // ==========================================
+  function getXSubtitleCacheKey(session) {
+    if (!session?.cues?.length) return '';
+    const lang = currentSettings.lang || 'en';
+    const provider = currentSettings.aiEnabled ? (currentSettings.aiProvider || 'gemini') : 'standard';
+    const aiFingerprint = currentSettings.aiEnabled && globalThis.LasDoscasAI
+      ? LasDoscasAI.fingerprint(provider, currentSettings)
+      : '';
+    const trackSample = session.cues.slice(0, 5).map((c) => c.text || '').join('|');
+    const identity = `${session.mediaId || 'nomedia'}::${session.cues.length}::${trackSample}::${aiFingerprint}`;
+    let hash = 5381;
+    for (let i = 0; i < identity.length; i += 1) {
+      hash = ((hash * 33) ^ identity.charCodeAt(i)) >>> 0;
+    }
+    return `lasdoscasXSubtitleCache:${hash.toString(16)}:${lang}:${provider}`;
+  }
+
+  function loadXSubtitleCache(session) {
+    if (!session || !checkContext() || isOrphaned) return Promise.resolve(false);
+    const cacheKey = getXSubtitleCacheKey(session);
+    if (!cacheKey) return Promise.resolve(false);
+    if (session.loadedCacheKey === cacheKey && session.cacheLoadPromise) {
+      return session.cacheLoadPromise;
+    }
+    session.loadedCacheKey = cacheKey;
+    session.cacheLoadPromise = new Promise((resolve) => {
+      try {
+        chrome.storage.local.get(cacheKey, (data) => {
+          if (chrome.runtime.lastError || isOrphaned) {
+            resolve(false);
+            return;
+          }
+          const entry = data?.[cacheKey];
+          if (
+            !entry ||
+            entry.version !== X_SUBTITLE_CACHE_VERSION ||
+            Number(entry.expiresAt) <= Date.now() ||
+            !entry.translations ||
+            typeof entry.translations !== 'object'
+          ) {
+            resolve(false);
+            return;
+          }
+          let loadedAi = false;
+          let loadedAny = false;
+          Object.entries(entry.translations).forEach(([src, trans]) => {
+            if (!src || typeof trans !== 'string' || !trans.trim()) return;
+            const srcTag = entry.sources?.[src] || 'standard';
+            const existingSource = session.translationSources.get(src);
+            if (!session.translations.has(src) || (isAiTranslationSource(srcTag) && !isAiTranslationSource(existingSource))) {
+              session.translations.set(src, trans.trim());
+              session.translationSources.set(src, srcTag);
+              loadedAny = true;
+            }
+            if (isAiTranslationSource(srcTag)) loadedAi = true;
+          });
+          if (loadedAi && currentSettings.aiEnabled) {
+            session.aiSessionState = 'enhanced';
+            session.aiSessionOrigin = 'cache';
+          }
+          if (loadedAny && session === activeSession) {
+            updateWrapperAiState(session);
+            renderActiveCue(true);
+          }
+          resolve(loadedAny);
+        });
+      } catch {
+        resolve(false);
+      }
+    });
+    return session.cacheLoadPromise;
+  }
+
+  function scheduleXSubtitleCacheSave(session) {
+    if (!session || !checkContext() || isOrphaned || !session.translations.size) return;
+    const cacheKey = getXSubtitleCacheKey(session);
+    if (!cacheKey) return;
+    clearTimeout(session.cacheSaveTimer);
+    session.cacheSaveTimer = setTimeout(() => {
+      if (!checkContext() || isOrphaned) return;
+      const translations = {};
+      const sources = {};
+      let count = 0;
+      session.translations.forEach((trans, src) => {
+        if (count >= X_SUBTITLE_CACHE_MAX_CUES || !src || !trans) return;
+        translations[src] = trans;
+        sources[src] = session.translationSources.get(src) || 'standard';
+        count += 1;
+      });
+      if (!count) return;
+      try {
+        chrome.storage.local.set({
+          [cacheKey]: {
+            version: X_SUBTITLE_CACHE_VERSION,
+            expiresAt: Date.now() + X_SUBTITLE_CACHE_TTL_MS,
+            translations,
+            sources
+          }
+        });
+      } catch {
+        // Ignore storage quota or context unload errors.
+      }
+    }, X_SUBTITLE_CACHE_SAVE_DEBOUNCE_MS);
+  }
+
+  // ==========================================
   // Translation Pipeline (Reusing background.js)
   // ==========================================
   function cancelActiveAiSession() {
@@ -875,6 +1013,7 @@
         if (translated && !isAiTranslationSource(session.translationSources.get(sourceText))) {
           session.translations.set(sourceText, translated);
           session.translationSources.set(sourceText, response?.source || 'standard');
+          scheduleXSubtitleCacheSave(session);
           if (session === activeSession) {
             renderActiveCue(true);
           }
@@ -975,6 +1114,7 @@
           }
           session.aiSessionState = 'enhanced';
           session.aiSessionOrigin = 'live';
+          scheduleXSubtitleCacheSave(session);
           if (session === activeSession) {
             updateWrapperAiState(session);
             renderActiveCue(true);
@@ -993,6 +1133,15 @@
 
   function warmTranslationsAround(session, cueIndex) {
     if (!session?.cues?.length || !currentSettings.showTrans) return;
+    const cacheKey = getXSubtitleCacheKey(session);
+    if (cacheKey && session.loadedCacheKey !== cacheKey) {
+      loadXSubtitleCache(session).then(() => {
+        if (!isOrphaned && session === activeSession) {
+          warmTranslationsAround(session, cueIndex);
+        }
+      });
+      return;
+    }
     const start = Math.max(0, cueIndex);
     const end = Math.min(session.cues.length, start + STANDARD_TRANSLATION_LOOKAHEAD);
 
@@ -1098,8 +1247,22 @@
     return globalThis.LasDoscasShared.writeTextToClipboard(text);
   }
 
+  function removeWrapperForSession(session) {
+    if (!session) return;
+    if (session.wrapper) {
+      session.wrapper.remove();
+      session.wrapper = null;
+    }
+    session.renderedCueIndex = -1;
+    session.renderedTranslation = '';
+    const playerContainer = session.video ? getVideoPlayerContainer(session.video) : null;
+    if (playerContainer) {
+      playerContainer.removeAttribute('data-lasdoscas-x-active');
+    }
+  }
+
   function ensureWrapperForSession(session) {
-    if (isOrphaned || !currentSettings.enabled || !session?.video) return null;
+    if (isOrphaned || !currentSettings.enabled || !session?.video || !session.cues?.length) return null;
     const playerContainer = getVideoPlayerContainer(session.video);
     if (!playerContainer) return null;
 
@@ -1168,17 +1331,16 @@
       globalThis.LasDoscasShared.mountLearningTools(wrapper, {
         getUiLang: () => currentSettings.uiLang,
         getShowTrans: () => Boolean(currentSettings.showTrans),
+        getTempHidden: () => isTransTemporarilyHidden,
         onToggleTranslation: () => {
-          if (!checkContext()) return;
-          const nextShowTrans = !currentSettings.showTrans;
-          currentSettings.showTrans = nextShowTrans;
-          saveXPlatformSettings({ showTrans: nextShowTrans });
+          if (!checkContext() || !currentSettings.showTrans) return;
+          isTransTemporarilyHidden = !isTransTemporarilyHidden;
           applyStylesToSession(session);
-          renderActiveCue(true);
           globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
             enabled: Boolean(currentSettings.learningToolsEnabled),
             uiLang: currentSettings.uiLang,
-            showTrans: nextShowTrans
+            showTrans: Boolean(currentSettings.showTrans),
+            tempHidden: isTransTemporarilyHidden
           });
         },
         getFilenameBase: () => {
@@ -1205,14 +1367,16 @@
       globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
         enabled: Boolean(currentSettings.learningToolsEnabled),
         uiLang: currentSettings.uiLang,
-        showTrans: Boolean(currentSettings.showTrans)
+        showTrans: Boolean(currentSettings.showTrans),
+        tempHidden: isTransTemporarilyHidden
       });
       session.wrapper = wrapper;
     }
     globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
       enabled: Boolean(currentSettings.learningToolsEnabled),
       uiLang: currentSettings.uiLang,
-      showTrans: Boolean(currentSettings.showTrans)
+      showTrans: Boolean(currentSettings.showTrans),
+      tempHidden: isTransTemporarilyHidden
     });
 
     const isFullscreen = isVideoInFullscreen(session.video);
@@ -1291,7 +1455,7 @@
       transText.style.setProperty('color', currentSettings.transColor, 'important');
       transText.style.setProperty('font-weight', isTransBold ? '800' : '400', 'important');
       transText.style.setProperty('--user-scale', String(transScale), 'important');
-      transText.style.setProperty('display', currentSettings.showTrans ? 'block' : 'none', 'important');
+      transText.style.setProperty('display', currentSettings.showTrans && !isTransTemporarilyHidden ? 'block' : 'none', 'important');
       if (needsAutoShadow) {
         transText.style.setProperty('text-shadow', autoShadowStyle, 'important');
         transText.style.setProperty('-webkit-text-stroke', autoStrokeStyle, 'important');
@@ -1355,7 +1519,10 @@
 
     const hasCues = resolveSessionCues(activeSession);
     publishCcAvailability(hasCues);
-    if (!hasCues) return;
+    if (!hasCues) {
+      removeWrapperForSession(activeSession);
+      return;
+    }
 
     suppressNativeTextTracks(activeVideo, true);
     const wrapper = ensureWrapperForSession(activeSession);
@@ -1804,8 +1971,13 @@
     removeFullscreenSettings();
     scheduleControlReconcile();
     if (activeSession) {
-      ensureWrapperForSession(activeSession);
-      renderActiveCue(true);
+      const hasCues = resolveSessionCues(activeSession);
+      if (hasCues) {
+        ensureWrapperForSession(activeSession);
+        renderActiveCue(true);
+      } else {
+        removeWrapperForSession(activeSession);
+      }
     }
     setTimeout(reconcileXPlayerControls, 150);
   });
@@ -1889,7 +2061,8 @@
         globalThis.LasDoscasShared.syncLearningToolsState(activeSession.wrapper, {
           enabled: Boolean(currentSettings.learningToolsEnabled),
           uiLang: currentSettings.uiLang,
-          showTrans: Boolean(currentSettings.showTrans)
+          showTrans: Boolean(currentSettings.showTrans),
+          tempHidden: isTransTemporarilyHidden
         });
       }
 

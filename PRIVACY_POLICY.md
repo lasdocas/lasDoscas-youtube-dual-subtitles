@@ -1,6 +1,6 @@
 # Privacy Policy for lasDoscas - Dual Subtitles for YouTube & X
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## 1. Overview
 
@@ -10,15 +10,17 @@ lasDoscas provides synchronized bilingual subtitles on YouTube and X (`x.com` / 
 
 The extension uses Chrome's storage APIs to store:
 
-- Subtitle display, language, appearance, and other extension preferences, stored independently for YouTube and X (only UI language and light/dark theme are shared globally).
+- Subtitle display, language, appearance, per-platform language learning tools, and other extension preferences, stored independently for YouTube and X (only UI language and light/dark theme are shared globally).
 - Independent YouTube and X AI provider, API base URL, model, JSON mode, enablement, fallback, and rate-limit settings.
 - Sanitized connection diagnostics (such as an HTTP status and provider error message), retained for the browser session when session storage is available.
-- Source captions and translation results cached by video, caption track, language, and translation provider (with background translation cache persisted in browser session storage across Manifest V3 service worker restarts) to reduce repeated requests.
+- Source captions and translation results cached locally in browser storage (`chrome.storage.local`, for both YouTube and X) and in browser session storage (for background translation caching across Manifest V3 service worker restarts), keyed by video, caption track, language, and translation provider to reduce repeated requests.
 - User-provided AI API keys, stored independently per platform (YouTube and X) and per provider.
 
 AI API keys are stored in browser session storage by default. A key is stored persistently in local browser storage only when the user enables the “Remember key” option for that provider on that platform. Users can remove a selected provider's key through the extension settings.
 
 The Settings page also provides local JSON configuration export and import. Exported files exclude all API keys by default; API keys are included only when the user explicitly checks “Include API keys” before exporting. Imported files are parsed and sanitized locally in the browser and are never uploaded to any developer server.
+
+Optional subtitle export (bilingual or source-only `.srt` / `.txt` files) is generated entirely locally in the browser from the active video's loaded caption track and translations, and is never uploaded to any external server.
 
 This locally stored data is not sent to the extension developer.
 
@@ -55,7 +57,7 @@ When OpenRouter is selected, submitted data may also be processed by the underly
 
 ## 4. YouTube and X Access
 
-The extension accesses YouTube video pages to identify available caption tracks, download caption data, synchronize subtitles with video playback, and display the bilingual subtitle interface.
+The extension accesses YouTube video pages to identify available caption tracks (including detecting when a same-language manual track is available alongside an auto-generated track), download caption data, synchronize subtitles with video playback, and display the bilingual subtitle interface. When the user clicks a one-click prompt button in the subtitle bar, the extension switches YouTube's active caption track or turns on YouTube's CC button on the user's behalf.
 
 On X (`x.com` / `twitter.com`), the extension inspects video playback metadata and accesses X's media subtitle host (`video.twimg.com`) to detect and retrieve available WebVTT or HLS soft subtitle tracks, synchronize subtitles with video playback, and render the bilingual subtitle interface and in-player controls.
 

@@ -105,3 +105,25 @@ test('formatSrtTimestamp, buildBilingualSrt, buildBilingualTxt, and sanitizeDown
   assert.equal(Shared.sanitizeDownloadFilename('My: Video / Test? *2026*'), 'My Video Test 2026');
   assert.equal(Shared.sanitizeDownloadFilename('   ', 'fallback'), 'fallback');
 });
+
+test('buildSourceSrt, buildSourceTxt, and getExportTranslationStats handle partial and empty translations', () => {
+  const Shared = loadSharedUtils();
+  const entries = [
+    { start: 1, end: 3.5, source: 'Hello world', translation: '你好世界' },
+    { start: 4, end: 6, source: 'Second line', translation: '' }
+  ];
+
+  const stats = Shared.getExportTranslationStats(entries);
+  assert.equal(stats.total, 2);
+  assert.equal(stats.translated, 1);
+
+  const srt = Shared.buildSourceSrt(entries);
+  assert.ok(srt.includes('Hello world'));
+  assert.ok(srt.includes('Second line'));
+  assert.ok(!srt.includes('你好世界'));
+
+  const txt = Shared.buildSourceTxt(entries);
+  assert.ok(txt.includes('[0:01] Hello world'));
+  assert.ok(txt.includes('[0:04] Second line'));
+  assert.ok(!txt.includes('你好世界'));
+});

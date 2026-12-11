@@ -79,3 +79,30 @@ test('YouTube player control bar cleans up on orphan, supports nested pill conta
   assert.ok(optionsJs.includes("footerCrafted: 'Crafted with love by lasdocas'"));
   assert.ok(optionsJs.includes("footerCrafted: 'Hecho con cariño por lasdocas'"));
 });
+
+test('X content script persists subtitle cache, guards captionless fullscreen wrapper, and docks after CC button', () => {
+  const xJs = fs.readFileSync(path.join(rootDir, 'x-content.js'), 'utf8');
+  assert.ok(xJs.includes('lasdoscasXSubtitleCache:'));
+  assert.ok(xJs.includes('loadXSubtitleCache'));
+  assert.ok(xJs.includes('scheduleXSubtitleCacheSave'));
+  assert.ok(xJs.includes('!session.cues?.length'));
+  assert.ok(xJs.includes('removeWrapperForSession'));
+  assert.ok(xJs.includes('findXCCButton'));
+  assert.ok(xJs.includes('barContainer.insertBefore(control, ccAnchor.nextSibling)'));
+});
+
+test('temporary hide button is decoupled from showTrans, AI green indicator stays sticky, and export status is centered', () => {
+  const sharedJs = fs.readFileSync(path.join(rootDir, 'shared-utils.js'), 'utf8');
+  const contentJs = fs.readFileSync(path.join(rootDir, 'content.js'), 'utf8');
+  const xJs = fs.readFileSync(path.join(rootDir, 'x-content.js'), 'utf8');
+  const styleCss = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+
+  assert.ok(sharedJs.includes("hideTrans: '临时隐藏'"));
+  assert.ok(sharedJs.includes("hideTrans: 'Temporarily hide'"));
+  assert.ok(sharedJs.includes("hideTrans: 'Ocultar temporalmente'"));
+  assert.ok(contentJs.includes('hasAnyAiTranslationInTrack()'));
+  assert.ok(!contentJs.includes('if (changes.showTrans && !currentSettings.showTrans) resetAiTranslationScheduling();'));
+  assert.ok(contentJs.includes('isTransTemporarilyHidden'));
+  assert.ok(xJs.includes('isTransTemporarilyHidden'));
+  assert.ok(styleCss.includes('justify-content: center !important;'));
+});

@@ -17,29 +17,41 @@
 
   const LEARNING_TOOLS_I18N = Object.freeze({
     zh: Object.freeze({
-      hideTrans: '隐藏译文',
+      hideTrans: '临时隐藏',
       showTrans: '显示译文',
-      exportTitle: '导出双语字幕',
+      hideTransDisabled: '已在设置中关闭译文',
+      exportTitle: '导出字幕',
       exportSrt: 'SRT',
       exportTxt: 'TXT',
+      exportBilingual: '双语',
+      exportSourceOnly: '仅原文',
+      exportStatusCount: '已译 {translated}/{total}',
       exportEmpty: '暂无可导出的字幕',
       exportDone: '已导出'
     }),
     en: Object.freeze({
-      hideTrans: 'Hide translation',
+      hideTrans: 'Temporarily hide',
       showTrans: 'Show translation',
-      exportTitle: 'Export bilingual subtitles',
+      hideTransDisabled: 'Translation is off in settings',
+      exportTitle: 'Export subtitles',
       exportSrt: 'SRT',
       exportTxt: 'TXT',
+      exportBilingual: 'Dual',
+      exportSourceOnly: 'Original',
+      exportStatusCount: '{translated}/{total} translated',
       exportEmpty: 'No subtitles available to export',
       exportDone: 'Exported'
     }),
     es: Object.freeze({
-      hideTrans: 'Ocultar traducción',
+      hideTrans: 'Ocultar temporalmente',
       showTrans: 'Mostrar traducción',
-      exportTitle: 'Exportar subtítulos bilingües',
+      hideTransDisabled: 'Traducción desactivada en ajustes',
+      exportTitle: 'Exportar subtítulos',
       exportSrt: 'SRT',
       exportTxt: 'TXT',
+      exportBilingual: 'Dual',
+      exportSourceOnly: 'Original',
+      exportStatusCount: '{translated}/{total} traducidos',
       exportEmpty: 'No hay subtítulos disponibles para exportar',
       exportDone: 'Exportado'
     })
@@ -133,6 +145,47 @@
     return blocks.join('\n\n') + (blocks.length ? '\n' : '');
   }
 
+  function buildSourceSrt(entries) {
+    if (!Array.isArray(entries) || !entries.length) return '';
+    const blocks = [];
+    let seq = 1;
+    for (const item of entries) {
+      const src = String(item?.source || '').trim();
+      if (!src) continue;
+      const start = Math.max(0, Number(item?.start) || 0);
+      const rawEnd = Number(item?.end);
+      const end = Number.isFinite(rawEnd) && rawEnd > start ? rawEnd : start + 2;
+      blocks.push([String(seq++), `${formatSrtTimestamp(start)} --> ${formatSrtTimestamp(end)}`, src].join('\n'));
+    }
+    return blocks.join('\n\n') + (blocks.length ? '\n' : '');
+  }
+
+  function buildSourceTxt(entries) {
+    if (!Array.isArray(entries) || !entries.length) return '';
+    const blocks = [];
+    for (const item of entries) {
+      const src = String(item?.source || '').trim();
+      if (!src) continue;
+      const ts = `[${formatPlaybackTimestamp(item?.start || 0)}]`;
+      blocks.push(`${ts} ${src}`);
+    }
+    return blocks.join('\n\n') + (blocks.length ? '\n' : '');
+  }
+
+  function getExportTranslationStats(entries) {
+    if (!Array.isArray(entries) || !entries.length) return { total: 0, translated: 0 };
+    let total = 0;
+    let translated = 0;
+    for (const item of entries) {
+      const src = String(item?.source || '').trim();
+      const trans = String(item?.translation || '').trim();
+      if (!src && !trans) continue;
+      total += 1;
+      if (trans) translated += 1;
+    }
+    return { total, translated };
+  }
+
   function sanitizeDownloadFilename(rawName, fallback = 'lasDoscas-subtitles') {
     const cleaned = String(rawName || '')
       .replace(/[<>:"/\\|?*\u0000-\u001F]+/g, ' ')
@@ -166,7 +219,7 @@
     }
   }
 
-  function syncLearningToolsState(wrapper, { enabled, uiLang, showTrans } = {}) {
+  function syncLearningToolsState(wrapper, { enabled, uiLang, showTrans, tempHidden } = {}) {
     if (!wrapper) return;
     if (typeof enabled === 'boolean') {
       wrapper.setAttribute('data-learning-tools', enabled ? 'true' : 'false');
@@ -174,17 +227,23 @@
         wrapper.setAttribute('data-export-menu-open', 'false');
       }
     }
-    if (typeof showTrans === 'boolean') {
-      wrapper.setAttribute('data-trans-hidden', showTrans ? 'false' : 'true');
-    }
+    const transEnabled = typeof showTrans === 'boolean' ? showTrans : true;
+    const isTempHidden = transEnabled
+      ? (typeof tempHidden === 'boolean' ? tempHidden : wrapper.getAttribute('data-trans-hidden') === 'true')
+      : false;
+    wrapper.setAttribute('data-trans-hidden', isTempHidden ? 'true' : 'false');
+
     const text = getLearningToolsUiText(uiLang);
     const hideBtn = wrapper.querySelector('.lasdoscas-hide-trans-btn');
     if (hideBtn) {
-      const hidden = wrapper.getAttribute('data-trans-hidden') === 'true';
-      const label = hidden ? text.showTrans : text.hideTrans;
+      hideBtn.disabled = !transEnabled;
+      hideBtn.setAttribute('aria-disabled', transEnabled ? 'false' : 'true');
+      const label = !transEnabled
+        ? text.hideTransDisabled
+        : (isTempHidden ? text.showTrans : text.hideTrans);
       hideBtn.setAttribute('title', label);
       hideBtn.setAttribute('aria-label', label);
-      hideBtn.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+      hideBtn.setAttribute('aria-pressed', isTempHidden ? 'true' : 'false');
     }
     const exportBtn = wrapper.querySelector('.lasdoscas-export-btn');
     if (exportBtn) {
@@ -193,7 +252,7 @@
     }
   }
 
-  function mountLearningTools(wrapper, { getUiLang, getShowTrans, onToggleTranslation, getExportEntries, getFilenameBase } = {}) {
+  function mountLearningTools(wrapper, { getUiLang, getShowTrans, getTempHidden, onToggleTranslation, getExportEntries, getFilenameBase } = {}) {
     if (!wrapper || wrapper.querySelector('.lasdoscas-learning-tools')) return;
 
     const container = document.createElement('div');
@@ -223,8 +282,26 @@
           </svg>
         </button>
         <div class="lasdoscas-export-menu" role="menu">
-          <button type="button" class="lasdoscas-export-option" data-export-format="srt" role="menuitem">SRT</button>
-          <button type="button" class="lasdoscas-export-option" data-export-format="txt" role="menuitem">TXT</button>
+          <div class="lasdoscas-export-status" data-status-tone="none">
+            <span class="lasdoscas-export-status-text"></span>
+            <svg class="lasdoscas-export-status-check" viewBox="0 0 1024 1024" aria-hidden="true">
+              <path d="M544.234145 146.178267c-202.342428 0-366.335433 163.993005-366.335433 366.335433 0 202.343451 163.993005 366.332363 366.335433 366.332363 202.366987 0 366.331339-163.988912 366.331339-366.332363C910.565485 310.171272 746.577596 146.178267 544.234145 146.178267L544.234145 146.178267zM475.964272 690.441065 312.25984 526.736633l37.042661-37.042661L475.964272 616.355743l263.221983-263.225053 37.042661 37.042661L475.964272 690.441065 475.964272 690.441065z" fill="#63e6be"></path>
+            </svg>
+          </div>
+          <div class="lasdoscas-export-row" data-export-group="bilingual">
+            <span class="lasdoscas-export-row-label"></span>
+            <div class="lasdoscas-export-row-btns">
+              <button type="button" class="lasdoscas-export-option" data-export-mode="bilingual" data-export-format="srt" role="menuitem">SRT</button>
+              <button type="button" class="lasdoscas-export-option" data-export-mode="bilingual" data-export-format="txt" role="menuitem">TXT</button>
+            </div>
+          </div>
+          <div class="lasdoscas-export-row" data-export-group="source">
+            <span class="lasdoscas-export-row-label"></span>
+            <div class="lasdoscas-export-row-btns">
+              <button type="button" class="lasdoscas-export-option" data-export-mode="source" data-export-format="srt" role="menuitem">SRT</button>
+              <button type="button" class="lasdoscas-export-option" data-export-mode="source" data-export-format="txt" role="menuitem">TXT</button>
+            </div>
+          </div>
         </div>
       </div>
       <span class="lasdoscas-learning-divider" aria-hidden="true"></span>
@@ -242,7 +319,40 @@
     const exportMenu = container.querySelector('.lasdoscas-export-menu');
     let exportFeedbackTimer = null;
 
+    const refreshExportMenu = () => {
+      if (!exportMenu) return;
+      const text = getLearningToolsUiText(getUiLang?.());
+      const entries = typeof getExportEntries === 'function' ? getExportEntries() : [];
+      const { total, translated } = getExportTranslationStats(entries);
+      const statusEl = exportMenu.querySelector('.lasdoscas-export-status');
+      const biLabel = exportMenu.querySelector('[data-export-group="bilingual"] .lasdoscas-export-row-label');
+      const srcLabel = exportMenu.querySelector('[data-export-group="source"] .lasdoscas-export-row-label');
+      if (biLabel) biLabel.textContent = text.exportBilingual;
+      if (srcLabel) srcLabel.textContent = text.exportSourceOnly;
+
+      const isFullyTranslated = total > 0 && translated >= total;
+      if (statusEl) {
+        const statusTextEl = statusEl.querySelector('.lasdoscas-export-status-text');
+        const nextText = total === 0
+          ? text.exportEmpty
+          : text.exportStatusCount
+              .replace('{translated}', String(translated))
+              .replace('{total}', String(total));
+        if (statusTextEl) statusTextEl.textContent = nextText;
+        else statusEl.textContent = nextText;
+        statusEl.setAttribute('data-status-tone', isFullyTranslated ? 'all' : (total > 0 ? 'partial' : 'none'));
+      }
+
+      exportMenu.querySelectorAll('.lasdoscas-export-option').forEach((btn) => {
+        const mode = btn.getAttribute('data-export-mode');
+        const disabled = total === 0 || (mode === 'bilingual' && !isFullyTranslated);
+        btn.disabled = disabled;
+        btn.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+      });
+    };
+
     const setMenuOpen = (open) => {
+      if (open) refreshExportMenu();
       wrapper.setAttribute('data-export-menu-open', open ? 'true' : 'false');
       exportBtn?.setAttribute('aria-expanded', open ? 'true' : 'false');
     };
@@ -250,11 +360,12 @@
     hideBtn?.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (hideBtn.disabled) return;
       if (typeof onToggleTranslation === 'function') {
         onToggleTranslation();
       } else {
         const nextHidden = wrapper.getAttribute('data-trans-hidden') !== 'true';
-        syncLearningToolsState(wrapper, { uiLang: getUiLang?.(), showTrans: !nextHidden });
+        syncLearningToolsState(wrapper, { uiLang: getUiLang?.(), showTrans: true, tempHidden: nextHidden });
       }
     });
 
@@ -267,14 +378,20 @@
 
     exportMenu?.addEventListener('click', (e) => {
       const option = e.target?.closest?.('.lasdoscas-export-option');
-      if (!option) return;
+      if (!option || option.disabled) return;
       e.preventDefault();
       e.stopPropagation();
+      const mode = option.getAttribute('data-export-mode') || 'bilingual';
       const format = option.getAttribute('data-export-format');
       setMenuOpen(false);
 
       const entries = typeof getExportEntries === 'function' ? getExportEntries() : [];
-      const content = format === 'srt' ? buildBilingualSrt(entries) : buildBilingualTxt(entries);
+      let content = '';
+      if (mode === 'source') {
+        content = format === 'srt' ? buildSourceSrt(entries) : buildSourceTxt(entries);
+      } else {
+        content = format === 'srt' ? buildBilingualSrt(entries) : buildBilingualTxt(entries);
+      }
       const text = getLearningToolsUiText(getUiLang?.());
       if (!content) {
         exportBtn?.setAttribute('title', text.exportEmpty);
@@ -285,7 +402,8 @@
         typeof getFilenameBase === 'function' ? getFilenameBase() : 'lasDoscas-subtitles'
       );
       const ext = format === 'srt' ? 'srt' : 'txt';
-      const ok = triggerTextFileDownload(`${baseName}-bilingual.${ext}`, content, 'text/plain;charset=utf-8');
+      const suffix = mode === 'source' ? 'source' : 'bilingual';
+      const ok = triggerTextFileDownload(`${baseName}-${suffix}.${ext}`, content, 'text/plain;charset=utf-8');
       if (ok && exportBtn) {
         clearTimeout(exportFeedbackTimer);
         exportBtn.classList.add('is-exported');
@@ -312,7 +430,8 @@
 
     syncLearningToolsState(wrapper, {
       uiLang: getUiLang?.(),
-      showTrans: typeof getShowTrans === 'function' ? Boolean(getShowTrans()) : undefined
+      showTrans: typeof getShowTrans === 'function' ? Boolean(getShowTrans()) : true,
+      tempHidden: typeof getTempHidden === 'function' ? Boolean(getTempHidden()) : false
     });
   }
 
@@ -412,6 +531,9 @@
     formatSrtTimestamp,
     buildBilingualSrt,
     buildBilingualTxt,
+    buildSourceSrt,
+    buildSourceTxt,
+    getExportTranslationStats,
     sanitizeDownloadFilename,
     getLearningToolsUiText,
     triggerTextFileDownload,

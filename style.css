@@ -683,6 +683,37 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   transform: translate(0, -50%) !important;
 }
 
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"] .lasdoscas-learning-tools {
+  opacity: 1 !important;
+  pointer-events: none !important;
+  transform: translate(0, -50%) !important;
+}
+
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"] .lasdoscas-hide-trans-btn {
+  opacity: 0.75 !important;
+  pointer-events: auto !important;
+  transition: opacity 140ms ease, background 120ms ease, color 120ms ease !important;
+}
+
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"]:not(:hover):not([data-export-menu-open="true"]) .lasdoscas-export-wrap,
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"]:not(:hover):not([data-export-menu-open="true"]) .lasdoscas-learning-divider {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 140ms ease !important;
+}
+
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"]:hover .lasdoscas-learning-tools,
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"][data-export-menu-open="true"] .lasdoscas-learning-tools,
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"] .lasdoscas-learning-tools:focus-within {
+  pointer-events: auto !important;
+}
+
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"]:hover .lasdoscas-hide-trans-btn,
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"][data-export-menu-open="true"] .lasdoscas-hide-trans-btn,
+.custom-subtitle-wrapper[data-learning-tools="true"][data-trans-hidden="true"] .lasdoscas-hide-trans-btn:focus-visible {
+  opacity: 1 !important;
+}
+
 .lasdoscas-learning-btn {
   position: relative !important;
   display: inline-flex !important;
@@ -700,10 +731,15 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   transition: background 120ms ease, color 120ms ease !important;
 }
 
-.lasdoscas-learning-btn:hover,
-.lasdoscas-learning-btn:focus-visible {
+.lasdoscas-learning-btn:hover:not(:disabled),
+.lasdoscas-learning-btn:focus-visible:not(:disabled) {
   background: rgba(255, 255, 255, 0.14) !important;
   outline: none !important;
+}
+
+.lasdoscas-learning-btn:disabled {
+  opacity: 0.36 !important;
+  cursor: not-allowed !important;
 }
 
 .lasdoscas-learning-btn:focus-visible {
@@ -766,17 +802,21 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
 
 .lasdoscas-export-menu {
   position: absolute !important;
-  bottom: calc(100% + 6px) !important;
-  left: 50% !important;
-  transform: translate(-50%, 4px) !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 4px !important;
-  padding: 4px !important;
-  border-radius: 7px !important;
+  bottom: calc(100% + 8px) !important;
+  right: -36px !important;
+  left: auto !important;
+  transform: translateY(4px) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 7px !important;
+  width: 184px !important;
+  box-sizing: border-box !important;
+  padding: 8px 10px !important;
+  border-radius: 8px !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   background: rgba(20, 20, 20, 0.96) !important;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52) !important;
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -784,11 +824,62 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   z-index: 2147483647 !important;
 }
 
+.lasdoscas-export-status {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  padding-bottom: 5px !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+  font: 500 11px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  color: rgba(255, 255, 255, 0.72) !important;
+  white-space: nowrap !important;
+  text-align: center !important;
+}
+
+.lasdoscas-export-status-check {
+  display: none !important;
+  width: 14px !important;
+  height: 14px !important;
+  flex: 0 0 auto !important;
+}
+
+.lasdoscas-export-status[data-status-tone="all"] .lasdoscas-export-status-check {
+  display: inline-block !important;
+}
+
+.lasdoscas-export-status[data-status-tone="all"] {
+  color: #63e6be !important;
+}
+
+.lasdoscas-export-status[data-status-tone="partial"] {
+  color: #ffd166 !important;
+}
+
+.lasdoscas-export-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+}
+
+.lasdoscas-export-row-label {
+  font: 600 11px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  color: rgba(255, 255, 255, 0.86) !important;
+  white-space: nowrap !important;
+}
+
+.lasdoscas-export-row-btns {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+}
+
 .custom-subtitle-wrapper[data-export-menu-open="true"] .lasdoscas-export-menu {
   opacity: 1 !important;
   visibility: visible !important;
   pointer-events: auto !important;
-  transform: translate(-50%, 0) !important;
+  transform: translateY(0) !important;
 }
 
 .lasdoscas-export-option {
@@ -805,9 +896,142 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   transition: background 120ms ease, color 120ms ease !important;
 }
 
-.lasdoscas-export-option:hover,
-.lasdoscas-export-option:focus-visible {
+.lasdoscas-export-option:hover:not(:disabled),
+.lasdoscas-export-option:focus-visible:not(:disabled) {
   background: rgba(99, 230, 190, 0.24) !important;
   color: #8ce8cc !important;
   outline: none !important;
+}
+
+.lasdoscas-export-option:disabled {
+  opacity: 0.36 !important;
+  cursor: not-allowed !important;
+}
+
+/* v4.7.15: Floating caption track suggestion & one-click switch banner */
+.lasdoscas-track-banner {
+  position: absolute !important;
+  bottom: calc(100% + 8px) !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 30 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+  max-width: calc(100% - 16px) !important;
+  padding: 6px 10px !important;
+  border-radius: 10px !important;
+  background: rgba(20, 20, 22, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42) !important;
+  backdrop-filter: blur(8px) !important;
+  color: #f1f5f9 !important;
+  font: 500 12px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  pointer-events: auto !important;
+}
+
+.lasdoscas-track-banner[hidden] {
+  display: none !important;
+}
+
+.lasdoscas-track-banner-text {
+  color: #e2e8f0 !important;
+  white-space: nowrap !important;
+}
+
+.lasdoscas-track-banner-lang {
+  font-weight: 700 !important;
+  color: #ffffff !important;
+}
+
+.lasdoscas-track-banner-actions {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+.lasdoscas-track-banner-btn {
+  border: 0 !important;
+  border-radius: 6px !important;
+  padding: 4px 10px !important;
+  margin: 0 !important;
+  font: 600 11.5px/1.25 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  transition: background 120ms ease, color 120ms ease, opacity 120ms ease !important;
+}
+
+.lasdoscas-track-banner-btn.is-primary {
+  background: #63e6be !important;
+  color: #0b241d !important;
+}
+
+.lasdoscas-track-banner-btn.is-primary:hover:not(:disabled) {
+  background: #8ce8cc !important;
+}
+
+.lasdoscas-track-banner-btn.is-secondary {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #f8fafc !important;
+}
+
+.lasdoscas-track-banner-btn.is-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2) !important;
+}
+
+.lasdoscas-track-banner-btn:disabled {
+  opacity: 0.55 !important;
+  cursor: wait !important;
+}
+
+.lasdoscas-track-banner-close {
+  border: 0 !important;
+  background: transparent !important;
+  color: rgba(255, 255, 255, 0.65) !important;
+  font: 600 15px/1 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  padding: 2px 5px !important;
+  margin: 0 !important;
+  cursor: pointer !important;
+  border-radius: 4px !important;
+}
+
+.lasdoscas-track-banner-close:hover {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+/* v4.7.16: Horizontally & vertically centered inline status prompt inside subtitle bar */
+.custom-subtitle-wrapper[data-inline-status="true"] {
+  justify-content: center !important;
+  align-items: center !important;
+}
+
+.custom-subtitle-wrapper[data-inline-status="true"] .custom-source-text,
+.custom-subtitle-wrapper[data-inline-status="true"] .custom-translated-text {
+  display: none !important;
+}
+
+.lasdoscas-inline-status {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+  width: 100% !important;
+  padding: 4px 56px !important;
+  box-sizing: border-box !important;
+  text-align: center !important;
+  color: #e2e8f0 !important;
+  font: 500 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  pointer-events: auto !important;
+}
+
+.lasdoscas-inline-status[hidden] {
+  display: none !important;
+}
+
+.lasdoscas-inline-status-text {
+  color: #cbd5e1 !important;
 }

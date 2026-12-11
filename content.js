@@ -254,6 +254,308 @@ let liveAsrConfirmed = false;
 let liveAsrNoticeOpen = false;
 let liveAsrNoticeTimer = null;
 const shownLiveAsrNoticeVideos = new Set();
+const allowedAsrVideos = new Set();
+const dismissedManualSuggestionVideos = new Set();
+const manualTrackSeenVideos = new Set();
+let activeTrackBannerState = null;
+let autoTranslateRecommendedTrack = null;
+let lastLoadedSubtitleSnapshot = { videoId: '', entries: [] };
+
+function getTrackBannerTextMap() {
+  const language = String(currentSettings.uiLang || 'en').toLowerCase().split('-')[0];
+  const dicts = {
+    zh: {
+      manualPrefix: '检测到人工字幕 ',
+      manualSuffixAiPaused: '，AI 翻译已暂停',
+      autoTranslateInlinePrefix: '检测到 YouTube 自动翻译',
+      autoTranslateInlineTo: '至',
+      ccOffText: 'YouTube 字幕已关闭',
+      enableCcBtn: '打开',
+      switchBtn: '切换',
+      cancelBtn: '取消',
+      switching: '切换中...',
+      closeLabel: '关闭提示'
+    },
+    es: {
+      manualPrefix: 'Subtítulos manuales disponibles ',
+      manualSuffixAiPaused: '; IA en pausa',
+      autoTranslateInlinePrefix: 'Traducción automática de YouTube',
+      autoTranslateInlineTo: 'a',
+      ccOffText: 'Subtítulos de YouTube desactivados',
+      enableCcBtn: 'Activar',
+      switchBtn: 'Cambiar',
+      cancelBtn: 'Cancelar',
+      switching: 'Cambiando...',
+      closeLabel: 'Cerrar'
+    },
+    en: {
+      manualPrefix: 'Manual captions available ',
+      manualSuffixAiPaused: '; AI paused',
+      autoTranslateInlinePrefix: 'YouTube auto-translate active',
+      autoTranslateInlineTo: 'to',
+      ccOffText: 'YouTube captions are off',
+      enableCcBtn: 'Turn on',
+      switchBtn: 'Switch',
+      cancelBtn: 'Cancel',
+      switching: 'Switching...',
+      closeLabel: 'Dismiss'
+    }
+  };
+  return dicts[language] || dicts.en;
+}
+
+function formatTrackDisplayLabel(track) {
+  const raw = String(track?.name || track?.languageCode || '').trim() || 'CC';
+  const isAsr = track?.kind === 'asr' || String(track?.vssId || '').startsWith('a.');
+  if (isAsr && !/auto|自动|generad/i.test(raw)) {
+    return `${raw} (Auto-generated)`;
+  }
+  return raw;
+}
+
+function clearInlineStatus(wrapper = document.querySelector('.custom-subtitle-wrapper')) {
+  if (!wrapper) return;
+  wrapper.removeAttribute('data-inline-status');
+  const statusNode = wrapper.querySelector('.lasdoscas-inline-status');
+  if (statusNode) {
+    statusNode.hidden = true;
+    statusNode.textContent = '';
+  }
+}
+
+function renderInlineStatus(wrapper, mode) {
+  if (!wrapper) return;
+  let statusNode = wrapper.querySelector('.lasdoscas-inline-status');
+  if (!statusNode) {
+    statusNode = document.createElement('div');
+    statusNode.className = 'lasdoscas-inline-status';
+    const transNode = wrapper.querySelector('.custom-translated-text');
+    if (transNode && transNode.parentNode === wrapper) {
+      transNode.insertAdjacentElement('afterend', statusNode);
+    } else {
+      wrapper.appendChild(statusNode);
+    }
+  }
+
+  const copy = getTrackBannerTextMap();
+  statusNode.hidden = false;
+  statusNode.textContent = '';
+  wrapper.setAttribute('data-inline-status', 'true');
+
+  if (mode === 'cc-off') {
+    const msgSpan = document.createElement('span');
+    msgSpan.className = 'lasdoscas-inline-status-text';
+    msgSpan.textContent = copy.ccOffText;
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'lasdoscas-track-banner-btn is-primary';
+    openBtn.textContent = copy.enableCcBtn;
+    openBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const ccBtn = document.querySelector('.ytp-subtitles-button');
+      if (ccBtn && ccBtn.getAttribute('aria-pressed') !== 'true') {
+        ccBtn.click();
+      }
+      isYouTubeCCEnabled = true;
+      openBtn.disabled = true;
+      setTimeout(() => {
+        if (!isOrphaned && currentSettings.enabled && isYouTubeWatchPage()) {
+          beginTrackLoad('one-click enable YouTube CC');
+        }
+      }, 150);
+    });
+
+    statusNode.append(msgSpan, openBtn);
+    return;
+  }
+
+  if (mode === 'auto-translate') {
+    const targetTrack = autoTranslateRecommendedTrack;
+    if (!targetTrack) {
+      const fallbackSpan = document.createElement('span');
+      fallbackSpan.className = 'lasdoscas-inline-status-text';
+      fallbackSpan.textContent = getAutoTranslateSelectionMessage();
+      statusNode.appendChild(fallbackSpan);
+      return;
+    }
+
+    const prefixSpan = document.createElement('span');
+    prefixSpan.className = 'lasdoscas-inline-status-text';
+    prefixSpan.textContent = copy.autoTranslateInlinePrefix;
+
+    const switchBtn = document.createElement('button');
+    switchBtn.type = 'button';
+    switchBtn.className = 'lasdoscas-track-banner-btn is-primary';
+    switchBtn.textContent = copy.switchBtn;
+    switchBtn.addEventListener('click', async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (switchBtn.disabled) return;
+      switchBtn.disabled = true;
+      switchBtn.textContent = copy.switching;
+      const result = await requestSwitchCaptionTrack(targetTrack);
+      if (result?.ok) {
+        autoTranslateRecommendedTrack = null;
+        clearInlineStatus(wrapper);
+        beginTrackLoad('one-click caption track switch');
+      } else {
+        switchBtn.disabled = false;
+        switchBtn.textContent = copy.switchBtn;
+      }
+    });
+
+    const toSpan = document.createElement('span');
+    toSpan.className = 'lasdoscas-inline-status-text';
+    toSpan.textContent = copy.autoTranslateInlineTo;
+
+    const langStrong = document.createElement('strong');
+    langStrong.className = 'lasdoscas-track-banner-lang';
+    langStrong.textContent = formatTrackDisplayLabel(targetTrack);
+
+    statusNode.append(prefixSpan, switchBtn, toSpan, langStrong);
+  }
+}
+
+function isAiPausedForManualTrackChoice() {
+  if (!activeTrackBannerState || activeTrackBannerState.mode !== 'manual-suggest' || !activeTrackBannerState.aiPaused) {
+    return false;
+  }
+  const currentVid = getCurrentVideoId() || '';
+  if (!activeTrackBannerState.videoId || activeTrackBannerState.videoId !== currentVid) return false;
+  return !allowedAsrVideos.has(activeTrackBannerState.videoId);
+}
+
+function setTrackBanner(nextState) {
+  activeTrackBannerState = nextState || null;
+  updateTrackBanner();
+}
+
+function clearTrackBanner() {
+  if (!activeTrackBannerState) return;
+  activeTrackBannerState = null;
+  updateTrackBanner();
+}
+
+function updateTrackBanner(wrapper = document.querySelector('.custom-subtitle-wrapper')) {
+  if (!wrapper) return;
+  let banner = wrapper.querySelector('.lasdoscas-track-banner');
+  const currentVid = getCurrentVideoId() || '';
+  const state = activeTrackBannerState;
+
+  if (!state || !state.track || (state.videoId && currentVid && state.videoId !== currentVid)) {
+    if (banner) {
+      banner.hidden = true;
+      banner.textContent = '';
+    }
+    wrapper.removeAttribute('data-track-banner-open');
+    return;
+  }
+
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.className = 'lasdoscas-track-banner';
+    banner.setAttribute('role', 'region');
+    wrapper.appendChild(banner);
+  }
+
+  const copy = getTrackBannerTextMap();
+  const label = formatTrackDisplayLabel(state.track);
+  banner.hidden = false;
+  banner.textContent = '';
+  wrapper.setAttribute('data-track-banner-open', 'true');
+
+  const textEl = document.createElement('span');
+  textEl.className = 'lasdoscas-track-banner-text';
+  const langStrong = document.createElement('strong');
+  langStrong.className = 'lasdoscas-track-banner-lang';
+  langStrong.textContent = label;
+  if (state.mode === 'auto-translate') {
+    textEl.append(document.createTextNode(copy.autoTranslatePrefix), langStrong);
+  } else {
+    textEl.append(document.createTextNode(copy.manualPrefix), langStrong);
+    if (state.aiPaused) {
+      textEl.append(document.createTextNode(copy.manualSuffixAiPaused));
+    }
+  }
+  banner.appendChild(textEl);
+
+  const actionsEl = document.createElement('div');
+  actionsEl.className = 'lasdoscas-track-banner-actions';
+
+  const primaryBtn = document.createElement('button');
+  primaryBtn.type = 'button';
+  primaryBtn.className = 'lasdoscas-track-banner-btn is-primary';
+  primaryBtn.disabled = Boolean(state.switching);
+  primaryBtn.textContent = state.switching ? copy.switching : copy.switchBtn;
+  primaryBtn.addEventListener('click', async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!activeTrackBannerState || activeTrackBannerState.switching) return;
+    const targetTrack = activeTrackBannerState.track;
+    activeTrackBannerState = { ...activeTrackBannerState, switching: true };
+    updateTrackBanner(wrapper);
+    const result = await requestSwitchCaptionTrack(targetTrack);
+    if (result?.ok) {
+      activeTrackBannerState = null;
+      updateTrackBanner(wrapper);
+      beginTrackLoad('one-click caption track switch');
+    } else if (activeTrackBannerState) {
+      activeTrackBannerState = { ...activeTrackBannerState, switching: false };
+      updateTrackBanner(wrapper);
+    }
+  });
+  actionsEl.appendChild(primaryBtn);
+
+  if (state.mode === 'manual-suggest' && state.aiPaused) {
+    const keepBtn = document.createElement('button');
+    keepBtn.type = 'button';
+    keepBtn.className = 'lasdoscas-track-banner-btn is-secondary';
+    keepBtn.disabled = Boolean(state.switching);
+    keepBtn.textContent = copy.cancelBtn;
+    keepBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const vid = state.videoId || getCurrentVideoId() || '';
+      if (vid) {
+        allowedAsrVideos.add(vid);
+        dismissedManualSuggestionVideos.add(vid);
+      }
+      activeTrackBannerState = null;
+      updateTrackBanner(wrapper);
+      if (canRunAiPlayback()) {
+        if (trackMode === TRACK_MODE.FILE_READY) {
+          void startInitialFileAiWarmup(trackLoadGeneration);
+          pendingFileCueIndex = -1;
+          renderedFileCueIndex = -1;
+          renderFileCue();
+        } else {
+          flushRealtimeAiBatch();
+        }
+      }
+    });
+    actionsEl.appendChild(keepBtn);
+  } else if (state.mode === 'manual-suggest') {
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'lasdoscas-track-banner-close';
+    closeBtn.setAttribute('aria-label', copy.closeLabel);
+    closeBtn.title = copy.closeLabel;
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const vid = state.videoId || getCurrentVideoId() || '';
+      if (vid) dismissedManualSuggestionVideos.add(vid);
+      activeTrackBannerState = null;
+      updateTrackBanner(wrapper);
+    });
+    actionsEl.appendChild(closeBtn);
+  }
+
+  banner.appendChild(actionsEl);
+}
 let currentTrackKey = '';
 let trackLoadGeneration = 0;
 let trackAbortController = null;
@@ -368,9 +670,22 @@ function setAiIndicatorSessionState(state, origin = '') {
     getIdleAiDisplayState(wrapper);
   setWrapperAiDisplayState(wrapper, displayState);
 }
+let isTransTemporarilyHidden = false;
+
+function hasAnyAiTranslationInTrack() {
+  for (const src of translationSources.values()) {
+    if (isAiTranslationSource(src)) return true;
+  }
+  return false;
+}
+
 function getAiDisplayState(sourceText, translationSource = '') {
   if (!currentSettings.aiEnabled || !String(sourceText || '').trim()) return '';
-  if (aiIndicatorSessionState === 'enhanced' || isAiTranslationSource(translationSource)) {
+  if (
+    aiIndicatorSessionState === 'enhanced' ||
+    isAiTranslationSource(translationSource) ||
+    hasAnyAiTranslationInTrack()
+  ) {
     aiIndicatorSessionState = 'enhanced';
     aiIndicatorSessionOrigin = getNextAiIndicatorSessionOrigin(
       aiIndicatorSessionOrigin,
@@ -537,7 +852,8 @@ try {
         globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
           enabled: Boolean(currentSettings.learningToolsEnabled),
           uiLang: currentSettings.uiLang,
-          showTrans: Boolean(currentSettings.showTrans)
+          showTrans: Boolean(currentSettings.showTrans),
+          tempHidden: isTransTemporarilyHidden
         });
       }
     }
@@ -547,10 +863,12 @@ try {
       if (wrapper) {
         setWrapperAiDisplayState(wrapper, wrapper.getAttribute('data-ai-state') || 'standby');
         updateLiveAsrIndicator(wrapper);
+        updateTrackBanner(wrapper);
         globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
           enabled: Boolean(currentSettings.learningToolsEnabled),
           uiLang: currentSettings.uiLang,
-          showTrans: Boolean(currentSettings.showTrans)
+          showTrans: Boolean(currentSettings.showTrans),
+          tempHidden: isTransTemporarilyHidden
         });
       }
       if (loadingMessageVisible) {
@@ -558,12 +876,11 @@ try {
       } else if (trackMode === TRACK_MODE.YOUTUBE_AUTO_TRANSLATE) {
         showYouTubeAutoTranslateWarning();
       } else if (trackMode === TRACK_MODE.WAITING_FOR_YOUTUBE_CAPTIONS) {
-        clearSubtitleContent();
-        applyStylesToDOM();
+        showYouTubeCaptionsDisabledMessage();
       }
     }
 
-    if (changes.showTrans && !currentSettings.showTrans) resetAiTranslationScheduling();
+    // Turning off showTrans in Settings stops scheduling new AI batches without resetting the sticky AI indicator or aborting in-flight work.
     if (changes.showTrans && trackMode === TRACK_MODE.FILE_READY) {
       pendingFileCueIndex = -1;
       renderedFileCueIndex = -1;
@@ -653,6 +970,8 @@ function showLoadingMessage() {
 
 function showYouTubeCaptionsDisabledMessage() {
   setLiveAsrConfirmed(false);
+  clearTrackBanner();
+  clearInlineStatus();
   cancelTrackLoad();
   stopFileRenderer();
   resetLiveAsrBuffer();
@@ -661,8 +980,20 @@ function showYouTubeCaptionsDisabledMessage() {
   const message = getYouTubeCaptionsDisabledMessage();
   lastText = message;
   lastMatchedSource = '';
-  updateSubtitleContent('\u00A0', getSecondSubtitleStatusHtml(message), true);
+  const wrapper = ensureSubtitleContainer();
+  if (!wrapper) {
+    setTimeout(() => {
+      if (trackMode === TRACK_MODE.WAITING_FOR_YOUTUBE_CAPTIONS && currentSettings.enabled &&
+          isCCAvailable && isYouTubeWatchPage() && !isOrphaned) {
+        showYouTubeCaptionsDisabledMessage();
+      }
+    }, 150);
+    return;
+  }
+  updateSubtitleContent('\u00A0', '\u00A0', false);
+  renderInlineStatus(wrapper, 'cc-off');
   applyStylesToDOM();
+  updateWrapperVisibility();
 }
 
 function hideLoadingMessage() {
@@ -981,6 +1312,7 @@ function applyStylesToDOM() {
 
   const isSrcBold = isFullscreen ? currentSettings.srcFsBold : currentSettings.srcNormalBold;
   const isTransBold = isFullscreen ? currentSettings.transFsBold : currentSettings.transNormalBold;
+  const hasInlineStatus = wrapper.getAttribute('data-inline-status') === 'true';
   const forceStatusLayout = loadingMessageVisible ||
     trackMode === TRACK_MODE.WAITING_FOR_YOUTUBE_CAPTIONS ||
     trackMode === TRACK_MODE.YOUTUBE_AUTO_TRANSLATE;
@@ -992,7 +1324,7 @@ function applyStylesToDOM() {
     sourceText.style.setProperty('--user-scale', srcScale, 'important');
     sourceText.style.setProperty(
       'display',
-      currentSettings.showSrc || forceStatusLayout ? 'block' : 'none',
+      hasInlineStatus ? 'none' : (currentSettings.showSrc || forceStatusLayout ? 'block' : 'none'),
       'important'
     );
     
@@ -1013,7 +1345,7 @@ function applyStylesToDOM() {
     transText.style.setProperty('--user-scale', transScale, 'important');
     transText.style.setProperty(
       'display',
-      currentSettings.showTrans || forceStatusLayout ? 'block' : 'none',
+      hasInlineStatus ? 'none' : ((currentSettings.showTrans && !isTransTemporarilyHidden) || forceStatusLayout ? 'block' : 'none'),
       'important'
     );
     
@@ -1128,29 +1460,23 @@ function ensureSubtitleContainer() {
     globalThis.LasDoscasShared.mountLearningTools(wrapper, {
       getUiLang: () => currentSettings.uiLang,
       getShowTrans: () => Boolean(currentSettings.showTrans),
+      getTempHidden: () => isTransTemporarilyHidden,
       onToggleTranslation: () => {
-        if (!checkContext()) return;
-        const nextShowTrans = !currentSettings.showTrans;
-        currentSettings.showTrans = nextShowTrans;
-        chrome.storage.local.set({ showTrans: nextShowTrans });
-        triggerLayoutUpdate();
-        if (!nextShowTrans) {
-          resetAiTranslationScheduling();
-        } else if (trackMode === TRACK_MODE.FILE_READY) {
-          pendingFileCueIndex = -1;
-          renderedFileCueIndex = -1;
-          renderFileCue();
-        }
+        if (!checkContext() || !currentSettings.showTrans) return;
+        isTransTemporarilyHidden = !isTransTemporarilyHidden;
+        applyStylesToDOM();
         globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
           enabled: Boolean(currentSettings.learningToolsEnabled),
           uiLang: currentSettings.uiLang,
-          showTrans: nextShowTrans
+          showTrans: Boolean(currentSettings.showTrans),
+          tempHidden: isTransTemporarilyHidden
         });
       },
       getFilenameBase: () => (document.title || '').replace(/\s*-\s*YouTube$/i, '').trim() || 'youtube-subtitles',
       getExportEntries: () => {
+        const currentVid = getCurrentVideoId() || '';
         if (Array.isArray(preloadedSentencesList) && preloadedSentencesList.length) {
-          return preloadedSentencesList.map((cue, idx) => {
+          const entries = preloadedSentencesList.map((cue, idx) => {
             const nextCue = preloadedSentencesList[idx + 1];
             const end = Number.isFinite(cue.end) ? cue.end : (nextCue ? nextCue.start : (cue.start || 0) + 2);
             return {
@@ -1160,16 +1486,33 @@ function ensureSubtitleContainer() {
               translation: preloadedTranslations.get(cue.text) || ''
             };
           });
+          if (currentVid) {
+            lastLoadedSubtitleSnapshot = { videoId: currentVid, entries };
+          }
+          return entries;
+        }
+        if (
+          currentVid &&
+          lastLoadedSubtitleSnapshot.videoId === currentVid &&
+          Array.isArray(lastLoadedSubtitleSnapshot.entries) &&
+          lastLoadedSubtitleSnapshot.entries.length
+        ) {
+          return lastLoadedSubtitleSnapshot.entries;
+        }
+        if (loadingMessageVisible || trackMode !== TRACK_MODE.LIVE_ASR || !String(lastMatchedSource || '').trim()) {
+          return [];
         }
         const src = wrapper.querySelector('.custom-source-text')?.textContent?.trim() || '';
         const trans = wrapper.querySelector('.custom-translated-text')?.textContent?.trim() || '';
-        if (!src && !trans) return [];
+        if (!src) return [];
         const video = document.querySelector('video');
         const t = video ? video.currentTime : 0;
         return [{ start: t, end: t + 3, source: src, translation: trans }];
       }
     });
   }
+
+  updateTrackBanner(wrapper);
 
   if (layoutMode === 'fullscreen') {
     if (wrapper.parentNode !== moviePlayer) {
@@ -1208,7 +1551,8 @@ function ensureSubtitleContainer() {
   globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
     enabled: Boolean(currentSettings.learningToolsEnabled),
     uiLang: currentSettings.uiLang,
-    showTrans: Boolean(currentSettings.showTrans)
+    showTrans: Boolean(currentSettings.showTrans),
+    tempHidden: isTransTemporarilyHidden
   });
   return wrapper;
 }
@@ -1595,6 +1939,9 @@ function updateSubtitleContent(source, translated, isHtmlFlag = false, translati
   const wrapper = ensureSubtitleContainer();
   if (!wrapper) return;
 
+  if (trackMode !== TRACK_MODE.YOUTUBE_AUTO_TRANSLATE && trackMode !== TRACK_MODE.WAITING_FOR_YOUTUBE_CAPTIONS) {
+    clearInlineStatus(wrapper);
+  }
   const sourceText = wrapper.querySelector('.custom-source-text');
   const transText = wrapper.querySelector('.custom-translated-text');
 
@@ -2282,7 +2629,7 @@ function sendTranslationRequest(action, text, lang = currentSettings.lang, optio
 function canRunAiPlayback() {
   const video = getPlayerVideoElement();
   return Boolean(video) && !isOrphaned && currentSettings.enabled && currentSettings.aiEnabled && currentSettings.showTrans &&
-    !document.hidden && !video?.paused && !video?.seeking;
+    !isAiPausedForManualTrackChoice() && !document.hidden && !video?.paused && !video?.seeking;
 }
 
 function cancelAiPlaybackRequests() {
@@ -2440,6 +2787,20 @@ function handlePlayerBridgeMessage(event) {
     return;
   }
 
+  if (message.type === 'SWITCH_CAPTION_TRACK_RESPONSE') {
+    const pendingRequest = bridgeRequests.get(message.requestId);
+    if (!pendingRequest) return;
+    clearTimeout(pendingRequest.timeoutId);
+    bridgeRequests.delete(message.requestId);
+    if (message.snapshot) {
+      cachePlayerSnapshotMetadata(message.snapshot);
+      cacheYouTubeCCEnabled(message.snapshot);
+      cacheCCAvailability(message.snapshot);
+    }
+    pendingRequest.resolve({ ok: Boolean(message.ok), snapshot: message.snapshot || null });
+    return;
+  }
+
   if (message.type === 'TRACK_CHANGED') {
     cachePlayerSnapshotMetadata(message.snapshot);
     cacheCCAvailability(message.snapshot);
@@ -2476,6 +2837,28 @@ function requestPlayerSnapshot() {
   });
 }
 
+function requestSwitchCaptionTrack(track) {
+  return new Promise((resolve) => {
+    if (!track) {
+      resolve({ ok: false, snapshot: null });
+      return;
+    }
+    const requestId = `${Date.now()}-${++bridgeRequestSequence}`;
+    const timeoutId = setTimeout(() => {
+      bridgeRequests.delete(requestId);
+      resolve({ ok: false, snapshot: null });
+    }, PLAYER_SNAPSHOT_TIMEOUT_MS);
+
+    bridgeRequests.set(requestId, { resolve, timeoutId });
+    window.postMessage({
+      source: PLAYER_BRIDGE_SOURCE,
+      type: 'SWITCH_CAPTION_TRACK',
+      requestId,
+      track
+    }, window.location.origin);
+  });
+}
+
 function cancelTrackLoad() {
   trackLoadGeneration += 1;
   autoTranslationWindowSequence += 1;
@@ -2499,6 +2882,7 @@ function beginTrackLoad(reason = 'refresh') {
   if (isOrphaned || !currentSettings.enabled || !isCCAvailable || !isYouTubeWatchPage()) return;
 
   setLiveAsrConfirmed(false);
+  clearTrackBanner();
 
   const buttonState = getYouTubeCCEnabledFromButton();
   if (buttonState !== null) isYouTubeCCEnabled = buttonState;
@@ -2534,6 +2918,7 @@ function showYouTubeAutoTranslateWarning() {
   stopFileRenderer();
   resetLiveAsrBuffer();
   hideLoadingMessage();
+  clearTrackBanner();
   const message = getAutoTranslateSelectionMessage();
   lastText = message;
   lastMatchedSource = '';
@@ -2547,8 +2932,10 @@ function showYouTubeAutoTranslateWarning() {
     }, 150);
     return;
   }
-  updateSubtitleContent('\u00A0', getSecondSubtitleStatusHtml(message), true);
+  updateSubtitleContent('\u00A0', '\u00A0', false);
+  renderInlineStatus(wrapper, 'auto-translate');
   applyStylesToDOM();
+  updateWrapperVisibility();
 }
 
 function scheduleTrackRetry(generation, attempt, terminalMode, reason) {
@@ -4041,6 +4428,8 @@ async function preloadFullTrack(generation, attempt) {
     aiTranslationStates.clear();
     lastAiIndicatorSource = '';
     preloadedSentencesList = [];
+    autoTranslateRecommendedTrack = snapshot?.recommendedSourceTrack || null;
+    clearTrackBanner();
     showYouTubeAutoTranslateWarning();
     console.info(
       `lasDoscas: 检测到 YouTube 自动翻译 (${snapshot.autoTranslationLanguageCode || 'unknown'})，等待用户选择原始字幕轨。`
@@ -4062,6 +4451,27 @@ async function preloadFullTrack(generation, attempt) {
 
   currentSourceLang = selectedTrack.languageCode || 'en';
   isAutoGenerated = selectedTrack.kind === 'asr' || selectedTrack.vssId?.startsWith('a.');
+  const currentVid = snapshot?.videoId || getCurrentVideoId() || '';
+  if (!isAutoGenerated && currentVid) {
+    manualTrackSeenVideos.add(currentVid);
+    clearTrackBanner();
+  } else if (
+    isAutoGenerated &&
+    snapshot?.recommendedManualTrack &&
+    currentVid &&
+    !manualTrackSeenVideos.has(currentVid) &&
+    !allowedAsrVideos.has(currentVid) &&
+    !dismissedManualSuggestionVideos.has(currentVid)
+  ) {
+    setTrackBanner({
+      mode: 'manual-suggest',
+      videoId: currentVid,
+      track: snapshot.recommendedManualTrack,
+      aiPaused: Boolean(currentSettings.aiEnabled)
+    });
+  } else {
+    clearTrackBanner();
+  }
 
   if (!selectedTrack.baseUrl) {
     scheduleTrackRetry(
@@ -4102,6 +4512,21 @@ async function preloadFullTrack(generation, attempt) {
 
     resetLiveAsrBuffer();
     preloadedSentencesList = cues;
+    if (currentVid && Array.isArray(cues) && cues.length) {
+      lastLoadedSubtitleSnapshot = {
+        videoId: currentVid,
+        entries: cues.map((cue, idx) => {
+          const nextCue = cues[idx + 1];
+          const end = Number.isFinite(cue.end) ? cue.end : (nextCue ? nextCue.start : (cue.start || 0) + 2);
+          return {
+            start: cue.start || 0,
+            end,
+            source: cue.text || '',
+            translation: preloadedTranslations.get(cue.text) || ''
+          };
+        })
+      };
+    }
     await loadSubtitleTranslationCache();
     if (generation !== trackLoadGeneration) return;
 
