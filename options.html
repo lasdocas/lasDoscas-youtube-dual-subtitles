@@ -16,6 +16,16 @@
       --top-btn-bg: #ededed;
       --top-btn-hover: #e0e0e0;
       --top-btn-color: #555555;
+      --accent: #22b58b;
+      --accent-soft: rgba(99, 230, 190, 0.18);
+      --accent-soft-hover: rgba(99, 230, 190, 0.30);
+      --accent-text: #0b5d47;
+      --status-success-bg: rgba(34, 181, 139, 0.12);
+      --status-success-border: rgba(34, 181, 139, 0.35);
+      --status-success-text: #0c6b50;
+      --status-error-bg: rgba(220, 53, 69, 0.10);
+      --status-error-border: rgba(220, 53, 69, 0.32);
+      --status-error-text: #b42318;
     }
 
     body.dark-theme {
@@ -29,6 +39,16 @@
       --top-btn-bg: #262626;
       --top-btn-hover: #363636;
       --top-btn-color: #eeeeee;
+      --accent: #63e6be;
+      --accent-soft: rgba(99, 230, 190, 0.16);
+      --accent-soft-hover: rgba(99, 230, 190, 0.26);
+      --accent-text: #8ce8cc;
+      --status-success-bg: rgba(99, 230, 190, 0.12);
+      --status-success-border: rgba(99, 230, 190, 0.35);
+      --status-success-text: #8ce8cc;
+      --status-error-bg: rgba(255, 107, 107, 0.14);
+      --status-error-border: rgba(255, 107, 107, 0.38);
+      --status-error-text: #ff9e9e;
     }
 
     * {
@@ -55,7 +75,7 @@
     }
 
     .options-topbar-inner {
-      max-width: 841px;
+      max-width: 1125px;
       margin: 0 auto;
       display: flex;
       align-items: center;
@@ -153,18 +173,44 @@
     }
 
     .options-main {
-      max-width: 889px;
+      max-width: 1173px;
       margin: 28px auto 52px;
       padding: 0 24px;
+    }
+
+    .options-layout {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 20px;
     }
 
     /* Single unified card split into two 420px columns by a 1px center divider */
     .unified-card {
       width: 841px;
       max-width: 100%;
-      margin: 0 auto;
+      flex: 0 0 auto;
       display: grid;
       grid-template-columns: 420px 420px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+    }
+
+    .side-column {
+      width: 264px;
+      max-width: 100%;
+      flex: 0 0 264px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .side-card {
+      width: 100%;
+      max-width: 100%;
       background: var(--bg-card);
       border: 1px solid var(--border-color);
       border-radius: 12px;
@@ -184,10 +230,26 @@
       border-left: 1px solid var(--border-color);
     }
 
+    @media (max-width: 1180px) {
+      .options-layout {
+        flex-direction: column;
+        align-items: center;
+      }
+
+      .side-column {
+        width: 841px;
+        flex: 0 0 auto;
+      }
+    }
+
     @media (max-width: 890px) {
       .unified-card {
         width: 420px;
         grid-template-columns: minmax(0, 420px);
+      }
+
+      .side-column {
+        width: 420px;
       }
 
       .platform-column + .platform-column {
@@ -204,6 +266,10 @@
       padding: 16px 24px;
       border-bottom: 1px solid var(--border-color);
       flex: 0 0 auto;
+    }
+
+    .side-card .card-header {
+      padding: 16px 20px;
     }
 
     .card-header-left {
@@ -234,6 +300,10 @@
 
     body.dark-theme .platform-icon.x-icon {
       color: #f1f3f5;
+    }
+
+    .platform-icon.backup-icon {
+      color: var(--accent);
     }
 
     .card-title {
@@ -317,6 +387,134 @@
       flex: 1 0 auto;
       overflow: hidden;
     }
+
+    .backup-body {
+      padding: 18px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .backup-desc {
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+
+    .backup-option-box {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: rgba(128, 128, 128, 0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .backup-checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .backup-checkbox-row input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      margin: 0;
+      accent-color: #22b58b;
+      cursor: pointer;
+    }
+
+    body.dark-theme .backup-checkbox-row input[type="checkbox"] {
+      accent-color: #63e6be;
+    }
+
+    .backup-key-hint {
+      margin: 0;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--text-secondary);
+    }
+
+    .backup-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .backup-btn {
+      width: 100%;
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+    }
+
+    .backup-btn svg {
+      width: 15px;
+      height: 15px;
+      flex: 0 0 auto;
+    }
+
+    .backup-btn-primary {
+      background: var(--accent-soft);
+      border-color: rgba(34, 181, 139, 0.28);
+      color: var(--accent-text);
+    }
+
+    .backup-btn-primary:hover {
+      background: var(--accent-soft-hover);
+    }
+
+    .backup-btn-secondary {
+      background: var(--top-btn-bg);
+      color: var(--text-primary);
+    }
+
+    .backup-btn-secondary:hover {
+      background: var(--top-btn-hover);
+    }
+
+    .backup-status {
+      display: none;
+      padding: 9px 11px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      font-size: 12px;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .backup-status.is-visible {
+      display: block;
+    }
+
+    .backup-status.is-success {
+      background: var(--status-success-bg);
+      border-color: var(--status-success-border);
+      color: var(--status-success-text);
+    }
+
+    .backup-status.is-error {
+      background: var(--status-error-bg);
+      border-color: var(--status-error-border);
+      color: var(--status-error-text);
+    }
   </style>
 </head>
 <body>
@@ -351,71 +549,156 @@
 
         <button type="button" id="optionsThemeBtn" class="top-btn">
           <span class="top-btn-symbol" aria-hidden="true">◑</span>
-          <span id="optionsThemeText">亮色主题</span>
+          <span id="optionsThemeText">浅色</span>
         </button>
       </div>
     </div>
   </header>
 
   <main class="options-main">
-    <section class="unified-card">
-      <div class="platform-column">
-        <div class="card-header">
-          <div class="card-header-left">
-            <span class="platform-icon yt-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path fill="#FF0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/>
-                <path fill="#FFFFFF" d="M9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
-              </svg>
-            </span>
-            <h2 class="card-title">YouTube</h2>
+    <div class="options-layout">
+      <section class="unified-card">
+        <div class="platform-column">
+          <div class="card-header">
+            <div class="card-header-left">
+              <span class="platform-icon yt-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path fill="#FF0000" d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814z"/>
+                  <path fill="#FFFFFF" d="M9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                </svg>
+              </span>
+              <h2 class="card-title">YouTube</h2>
+            </div>
+            <div class="card-header-right">
+              <span class="brand-switch-label">lasDoscas</span>
+              <label class="switch">
+                <input type="checkbox" id="ytEnabled" aria-label="Toggle YouTube lasDoscas">
+                <span class="slider"></span>
+              </label>
+            </div>
           </div>
-          <div class="card-header-right">
-            <span class="brand-switch-label">lasDoscas</span>
-            <label class="switch">
-              <input type="checkbox" id="ytEnabled" aria-label="Toggle YouTube lasDoscas">
-              <span class="slider"></span>
-            </label>
-          </div>
+          <iframe
+            id="youtubeSettingsFrame"
+            class="embed-frame"
+            src="popup.html?platform=youtube&embed=options"
+            title="YouTube settings"
+            scrolling="no"
+          ></iframe>
         </div>
-        <iframe
-          id="youtubeSettingsFrame"
-          class="embed-frame"
-          src="popup.html?platform=youtube&embed=options"
-          title="YouTube settings"
-          scrolling="no"
-        ></iframe>
-      </div>
 
-      <div class="platform-column">
+        <div class="platform-column">
+          <div class="card-header">
+            <div class="card-header-left">
+              <span class="platform-icon x-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+                </svg>
+              </span>
+              <h2 class="card-title">X</h2>
+            </div>
+            <div class="card-header-right">
+              <span class="brand-switch-label">lasDoscas</span>
+              <label class="switch">
+                <input type="checkbox" id="xEnabled" aria-label="Toggle X lasDoscas">
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+          <iframe
+            id="xSettingsFrame"
+            class="embed-frame"
+            src="popup.html?platform=x&embed=options"
+            title="X settings"
+            scrolling="no"
+          ></iframe>
+        </div>
+      </section>
+
+      <div class="side-column">
+        <aside class="side-card" id="learningToolsCard">
+          <div class="card-header">
+            <div class="card-header-left">
+              <span class="platform-icon backup-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+                </svg>
+              </span>
+              <h2 class="card-title" id="learningToolsTitle">语言学习工具</h2>
+            </div>
+          </div>
+          <div class="backup-body">
+            <p class="backup-desc" id="learningToolsDesc">开启后，在字幕背景板复制按钮左侧显示语言学习按钮组，支持一键隐藏/显示译文与导出双语 SRT / TXT 字幕。</p>
+            <div class="backup-option-box">
+              <label class="backup-checkbox-row" for="ytLearningToolsEnabled">
+                <input type="checkbox" id="ytLearningToolsEnabled">
+                <span id="ytLearningToolsLabel">在 YouTube 启用</span>
+              </label>
+              <label class="backup-checkbox-row" for="xLearningToolsEnabled">
+                <input type="checkbox" id="xLearningToolsEnabled">
+                <span id="xLearningToolsLabel">在 X 启用</span>
+              </label>
+              <p class="backup-key-hint" id="learningToolsToggleHint">默认关闭，可按平台独立开启。</p>
+            </div>
+          </div>
+        </aside>
+
+        <aside class="side-card" id="configBackupCard">
         <div class="card-header">
           <div class="card-header-left">
-            <span class="platform-icon x-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+            <span class="platform-icon backup-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v12"/>
+                <path d="m7 10 5 5 5-5"/>
+                <path d="M5 20h14"/>
               </svg>
             </span>
-            <h2 class="card-title">X</h2>
-          </div>
-          <div class="card-header-right">
-            <span class="brand-switch-label">lasDoscas</span>
-            <label class="switch">
-              <input type="checkbox" id="xEnabled" aria-label="Toggle X lasDoscas">
-              <span class="slider"></span>
-            </label>
+            <h2 class="card-title" id="backupTitle">配置备份</h2>
           </div>
         </div>
-        <iframe
-          id="xSettingsFrame"
-          class="embed-frame"
-          src="popup.html?platform=x&embed=options"
-          title="X settings"
-          scrolling="no"
-        ></iframe>
+
+        <div class="backup-body">
+          <p class="backup-desc" id="backupDesc">导出或导入 YouTube 与 X 的字幕样式、开关及 AI 接口配置（JSON）。</p>
+
+          <div class="backup-option-box">
+            <label class="backup-checkbox-row" for="exportIncludeApiKeys">
+              <input type="checkbox" id="exportIncludeApiKeys">
+              <span id="exportIncludeKeysLabel">包含 API Key</span>
+            </label>
+            <p class="backup-key-hint" id="exportIncludeKeysHint">默认不包含 API Key。勾选导出后请妥善保管文件，避免泄露。</p>
+          </div>
+
+          <div class="backup-actions">
+            <button type="button" id="exportConfigBtn" class="backup-btn backup-btn-primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span id="exportConfigBtnText">导出配置</span>
+            </button>
+
+            <button type="button" id="importConfigBtn" class="backup-btn backup-btn-secondary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span id="importConfigBtnText">导入配置</span>
+            </button>
+
+            <input type="file" id="importConfigFile" accept="application/json,.json" hidden>
+          </div>
+
+          <div id="backupStatus" class="backup-status" role="status" aria-live="polite"></div>
+        </div>
+        </aside>
       </div>
-    </section>
+    </div>
   </main>
 
+  <script src="shared-utils.js"></script>
+  <script src="ai-config.js"></script>
+  <script src="config-backup.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

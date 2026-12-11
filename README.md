@@ -14,14 +14,15 @@ lasDoscas 是一款免费、开源、轻量的 YouTube 与 X（Twitter）双语�
 
 - **双平台双语同步**：支持 YouTube（JSON3 人工字幕与自动生成字幕）及 X 视频软字幕（WebVTT、HLS 字幕轨及原生 `textTracks`），按播放器当前时间实时渲染，拖动进度条或切换字幕轨后自动重新同步。
 - **YouTube 与 X 完全独立配置**：字幕样式、目标语言、开关状态以及 AI 服务商、模型、Base URL 与 API Key 均按平台完全独立保存，互不影响；仅界面语言与亮暗主题全局共享。
-- **独立双栏设置页**：点击浏览器工具栏扩展图标直接打开全屏双栏设置页（`options.html`），左右两栏分别展示 YouTube 与 X 的完整设置（含独立开关、AI 增强与重置按钮），一目了然。
+- **独立设置页与配置备份**：点击浏览器工具栏扩展图标直接打开独立设置页（`options.html`），主体左右两栏分别展示 YouTube 与 X 的完整设置（含独立开关、AI 增强与重置按钮），右侧配有独立的「语言学习工具」与「配置备份」板块，支持 JSON 一键导出与导入配置（默认不包含 API Key，可按需勾选包含，并提供即时状态提示）。
 - **可选 AI 增强**：首次配置默认使用免 Key 的 Bilibili - Index-Translate，也支持 Anthropic - Claude、OpenAI - ChatGPT、Google - Gemini、SpaceXAI - Grok、Meta - Muse、Deepseek、Alibaba - Qwen、Xiaomi - Mimo、Groq、OpenRouter 及自定义兼容接口。AI 直接结合相邻字幕上下文翻译原文，成功后替换标准译文；失败时保留标准翻译。扩展不会强制开启 AI。
 - **低请求量的上下文批处理**：对可下载字幕按播放窗口批量增强，使用稳定 ID 映射结果，并对缺失项有限重试；YouTube 实时 ASR 仍优先保证当前字幕延迟。
-- **可靠回退与缓存**：默认在 AI 不可用时继续使用标准翻译。经过验证的译文会按视频、字幕轨、语言和服务商缓存在本机，减少重复请求。
+- **可靠回退与缓存**：默认在 AI 不可用时继续使用标准翻译。经过验证的译文会按视频、字幕轨、语言和服务商缓存在本机及浏览器会话存储中（MV3 后台休眠重启后仍可保留），减少重复请求。
 - **55 种翻译目标语言**：根据浏览器语言智能选择默认译文语言，也可在设置中随时更改。
 - **融入播放器控件栏**：在 YouTube 与 X 视频播放器控制栏内提供 lasDoscas 图标与开关，点击图标可弹出当前平台的悬浮设置面板；进入或退出全屏时悬浮面板自动关闭。X 视频无可用字幕时仅禁用开关，图标仍可点击打开设置。
 - **覆盖多种播放布局**：普通视图和影院模式在播放器下方显示字幕，全屏模式在播放器底部显示；X 端额外提供更大的全屏字号调节范围（上限 `3.25`，步长 `0.1`）。
-- **复制当前字幕**：悬停字幕区域后点击复制按钮，只复制当前原文；按住 `Shift` 点击可同时复制视频标题、发布日期（若可用）、视频链接和带时间戳的字幕。
+- **复制当前字幕**：悬停字幕区域时复制按钮常驻显示，点击只复制当前原文；按住 `Shift` 点击可同时复制视频标题、发布日期（若可用）、视频链接和带时间戳的字幕。当前无字幕时按钮置灰提示且不会覆盖剪贴板。
+- **语言学习工具（按平台可选）**：可在独立设置页为 YouTube 与 X 分别勾选开启（默认关闭）。开启后，字幕区域复制按钮左侧会显示「隐藏/显示译文」按钮（与设置面板的「第二字幕（译文）」开关双向联动）及「导出双语字幕」按钮（点击弹出 `SRT` / `TXT` 菜单）。
 - **完整样式设置**：可分别控制原文和译文的显示、字号、粗体及颜色，并独立设置全屏字号、背景样式和背景透明度。
 - **即时保存**：开关、语言和样式设置会立即保存到本机，不再需要点击“应用”。重置操作提供短暂的撤销机会。
 - **三语设置界面**：支持简体中文、English 和 Español，并提供浅色、深色主题。
@@ -60,7 +61,7 @@ lasDoscas 是一款免费、开源、轻量的 YouTube 与 X（Twitter）双语�
 1. 在独立设置页中，YouTube 与 X 的“AI 增强”区域默认直接展开；在播放器悬浮设置面板中，点击“AI 增强”右侧的收展箭头即可展开或收起。服务商顺序为 Anthropic - Claude、OpenAI - ChatGPT、Google - Gemini、SpaceXAI - Grok、Meta - Muse、Deepseek、Bilibili - Index-Translate、Alibaba - Qwen、Xiaomi - Mimo、Groq、OpenRouter、自定义兼容接口。首次使用默认选中 Bilibili - Index-Translate，AI 本身仍需用户开启。
 2. Bilibili - Index-Translate 默认使用官方免 Key 免费公开 API。其他服务商需填写对应平台的 API Key。模型 ID 和 Base URL 直接显示并预填默认值；需要其他型号时点击“查询模型 ID”查看官方文档；Base URL 旁的“查询 Base URL”可打开官方接入说明。自定义接口需向接口提供方查询地址。字段旁的 i 气泡提供说明和 1–2 个 ID 示例。Claude 使用原生 Messages API。
 3. 点击“测试连接”验证两条示例字幕的 ID 映射，再点击“应用设置”保存配置并启用 AI。点击“应用设置”右侧的“停止使用”可停止 AI 翻译，保留面板与配置供继续编辑。测试不会开启 AI。编辑或测试草稿不会更换正在使用的模型；测试本身可能产生少量费用。
-4. 需要 Key 的服务商默认只在当前浏览器会话保存 Key。勾选“在此设备记住 Key”才会持久保存，偏好按平台及服务商分别记录。Key 不会发送给 YouTube 或 X。修改接口地址后需重新输入 Key；新地址需要浏览器授予站点访问权限。
+4. 需要 Key 的服务商默认只在当前浏览器会话保存 Key。勾选“在此设备记住 Key”才会持久保存，偏好按平台及服务商分别记录。Key 不会发送给 YouTube 或 X。为遵循最小权限原则，所有 AI 服务商接口域名均在点击“测试连接”或“应用设置”时按需动态申请站点权限；修改接口地址后需重新输入 Key。
 5. 建议保留“AI 不可用时使用标准翻译”。字幕左侧的 AI 按钮可随时开关增强并显示处理或缓存状态。
 
 如果 Index-Translate 直连返回 HTTP 412，可在官方仓库目录运行 `python inference/llm/call_api.py --serve`。在扩展中将 Base URL 改为 `http://127.0.0.1:8080/v1`，保留模型 ID，API Key 留空，然后测试并应用设置。[官方本地代理说明](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fbilibili%2FIndex-Translate%2Fblob%2Fmain%2Fdocs%2Fimmersive_translate_zh.md)
@@ -73,10 +74,12 @@ lasDoscas 是一款免费、开源、轻量的 YouTube 与 X（Twitter）双语�
 
 Alibaba - Qwen 默认北京地域；其他地域或工作空间需要对应地址和 Key。兼容接口的 Base URL 无需 `/chat/completions`，粘贴完整地址会自动规范化。支持的 DeepSeek、Qwen、MiMo 型号默认关闭思考；JSON 模式不兼容时可关闭，但字幕 ID 校验仍保留。
 
-### 复制字幕
+### 复制字幕与语言学习工具
 
-- **点击复制按钮**：复制当前原文字幕，不含时间戳。
+- **点击复制按钮**：复制当前原文字幕，不含时间戳（悬停字幕区时常驻，无字幕时置灰且不覆盖剪贴板）。
 - **按住 `Shift` 点击复制按钮**：复制视频标题、发布日期（若平台提供）、标准视频链接以及带时间戳的当前原文字幕。
+- **隐藏/显示译文**（需在设置页按平台开启语言学习工具）：点击字幕栏眼睛图标即可快速切换译文显示，并与设置面板的「第二字幕（译文）」开关保持同步。
+- **导出双语字幕**（需在设置页按平台开启语言学习工具）：点击下载图标弹出菜单，可一键导出当前视频的双语 `.srt` 或 `.txt` 字幕文件。
 
 ### 使用提示
 
@@ -96,14 +99,15 @@ lasDoscas is a free, open-source, lightweight dual-subtitle extension for YouTub
 
 - **Time-synchronized dual subtitles on YouTube & X**: Reads YouTube JSON3 caption tracks (manual and auto-generated) as well as X soft subtitle tracks (WebVTT, HLS, and native `textTracks`), rendering both rows against `video.currentTime` through seeking and track switches.
 - **Fully independent platform settings**: Subtitle styles, target language, enabled state, and AI enhancement configurations (provider, model, Base URL, API key) are stored separately for YouTube and X. Only UI language and light/dark theme are shared globally.
-- **Side-by-side Settings page**: Clicking the browser toolbar icon opens a dedicated two-column Settings page (`options.html`) displaying complete YouTube and X configurations side by side in a unified card, with independent switches and reset buttons.
+- **Side-by-side Settings page & Backup**: Clicking the browser toolbar icon opens a dedicated Settings page (`options.html`) displaying complete YouTube and X configurations side by side, accompanied by dedicated **Language Learning Tools** and **Backup & Restore** panels on the right for per-platform learning controls and JSON export/import (excluding API keys by default, with an optional **Include API keys** checkbox and inline status feedback).
 - **Optional AI enhancement**: First-time setup defaults to Bilibili - Index-Translate's free public API, which requires no key. Anthropic - Claude, OpenAI - ChatGPT, Google - Gemini, SpaceXAI - Grok, Meta - Muse, Deepseek, Alibaba - Qwen, Xiaomi - Mimo, Groq, OpenRouter, and custom compatible APIs are also supported. Valid AI translations replace the standard result, while the standard translation remains available when AI fails. AI is not enabled automatically.
 - **Context-aware batching with fewer requests**: Downloadable tracks are enhanced in playback-sized batches with stable result IDs and bounded retries; YouTube live ASR continues to prioritize current-caption latency.
-- **Fallback and local caching**: Standard translation remains available by default when AI is unavailable. Validated translations are cached locally by video, track, language, and provider to avoid duplicate requests.
+- **Fallback and local caching**: Standard translation remains available by default when AI is unavailable. Validated translations are cached locally and persisted in browser session storage (surviving MV3 service worker restarts) by video, track, language, and provider to avoid duplicate requests.
 - **55 translation languages**: Select any supported target language; new installations use a smart default based on the browser language.
 - **In-player controls**: Enable or disable lasDoscas and open platform-specific floating settings directly from the YouTube or X player control bar. The floating panel closes automatically when entering or exiting fullscreen. On X videos without captions, only the toggle switch is disabled while the settings icon remains clickable.
 - **All player layouts**: Supports default view, theater mode (YouTube), and fullscreen, with an extended fullscreen font size range on X (`0.75`–`3.25`, step `0.1`).
-- **Subtitle copy tools**: Hover over the subtitle area and click the copy button for the source caption text. Hold `Shift` while clicking to include the video title, publication date when available, canonical URL, and timestamped caption.
+- **Subtitle copy tools**: The copy button stays visible whenever you hover over the subtitle area. Click to copy the source caption text, or hold `Shift` while clicking to include the video title, publication date when available, canonical URL, and timestamped caption. When no caption is active, the button appears dimmed and will not overwrite your clipboard.
+- **Language learning tools (per-platform optional)**: Independently enable for YouTube and/or X in the Settings page (off by default). Adds a quick **Hide/Show translation** toggle (bidirectionally synced with the settings panel's translated caption switch) and a bilingual subtitle export menu (`.srt` / `.txt`) to the left of the copy button.
 - **Detailed styling**: Choose a global font; configure each row's visibility, size, weight, color, and fullscreen size; and select a fullscreen background mode and opacity.
 - **Instant saving**: Every setting is saved locally as soon as it changes. Reset includes a short undo window.
 - **Trilingual settings UI**: English, Simplified Chinese, and Spanish, with light and dark themes.
@@ -142,7 +146,7 @@ lasDoscas is a free, open-source, lightweight dual-subtitle extension for YouTub
 1. In the standalone Settings page, **AI enhancement** is always expanded for both YouTube and X. In the in-player floating panel, click the chevron arrow next to **AI enhancement** to expand or collapse it. Providers are ordered Anthropic - Claude, OpenAI - ChatGPT, Google - Gemini, SpaceXAI - Grok, Meta - Muse, Deepseek, Bilibili - Index-Translate, Alibaba - Qwen, Xiaomi - Mimo, Groq, OpenRouter, and a custom compatible API. First-time setup selects Bilibili - Index-Translate by default. AI still requires an explicit user action to enable it.
 2. Bilibili - Index-Translate uses the official free public API without a key. Enter an API key for other providers. Model ID and Base URL are visible and prefilled. Use Find model IDs for model documentation and Find Base URL for official endpoint instructions. Ask custom endpoint providers for their URLs; the i tooltips explain fields and show one or two example IDs. Claude uses its native Messages API.
 3. **Test connection** validates two sample subtitle IDs; **Apply settings** saves the profile and enables AI. **Stop using**, to the right of Apply settings, stops AI translation and keeps the panel and configuration editable. Testing does not enable AI. Editing or testing a draft does not change the applied model. The connection test may incur a small charge.
-4. Keys for providers that require them stay in browser session storage unless **Remember key on this device** is enabled for that provider and platform. Keys are stored independently for YouTube and X and are never sent to YouTube or X. Editing an endpoint requires entering its key again; a new origin requires browser permission.
+4. Keys for providers that require them stay in browser session storage unless **Remember key on this device** is enabled for that provider and platform. Keys are stored independently for YouTube and X and are never sent to YouTube or X. To minimize install-time permissions, AI provider origins are requested on demand only when you test or apply that endpoint; editing an endpoint requires entering its key again.
 5. Keep **Use standard translation if AI is unavailable** enabled. The subtitle AI button toggles enhancement and reports processing/cache states.
 
 If Index-Translate returns HTTP 412, run `python inference/llm/call_api.py --serve` from the official repository. Set the extension's Base URL to `http://127.0.0.1:8080/v1`, keep the model ID, leave the API key blank, then test and apply the settings. [Official local proxy guide](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fbilibili%2FIndex-Translate%2Fblob%2Fmain%2Fdocs%2Fimmersive_translate.md)
@@ -155,10 +159,12 @@ Models are never switched automatically. Unset legacy Gemini profiles use `gemin
 
 Alibaba - Qwen defaults to Beijing; other regions/workspaces require matching URLs and keys. Compatible Base URLs omit `/chat/completions`; pasted full URLs are normalized. Thinking is disabled for supported DeepSeek, Qwen and MiMo models. JSON mode can be disabled for incompatible chat APIs; subtitle ID validation remains required.
 
-### Copy Captions
+### Copy Captions & Language Learning Tools
 
-- **Click the copy button**: Copies the current source caption without a timestamp.
+- **Click the copy button**: Copies the current source caption without a timestamp (stays visible on hover; dimmed with a tooltip when no caption is active without clearing your clipboard).
 - **`Shift` + click the copy button**: Copies the video title, publication date when available, canonical video URL, and timestamped source caption.
+- **Hide/Show translation** (when enabled per platform in Settings): Click the eye icon on the subtitle bar to toggle the translated line, staying in sync with the settings panel switch.
+- **Export bilingual subtitles** (when enabled per platform in Settings): Click the download icon to open the popover menu and save bilingual subtitles as `.srt` or `.txt`.
 
 ### Notes
 
@@ -178,14 +184,15 @@ lasDoscas es una extensión gratuita, de código abierto y ligera de subtítulos
 
 - **Subtítulos duales sincronizados en YouTube y X**: Lee pistas JSON3 de YouTube (manuales y generadas automáticamente) y subtítulos suaves en X (WebVTT, HLS y `textTracks` nativos), renderizando ambas líneas según `video.currentTime` incluso tras adelantar o cambiar de pista.
 - **Configuración totalmente independiente**: Los estilos, el idioma de destino, el estado de activación y la configuración de IA (proveedor, modelo, Base URL y clave API) se guardan por separado para YouTube y X. Solo el idioma de la interfaz y el tema claro/oscuro se comparten globalmente.
-- **Página de configuración de dos columnas**: Pulsar el icono de la extensión en la barra del navegador abre `options.html`, una tarjeta unificada con YouTube a la izquierda y X a la derecha, cada uno con su propio interruptor y botón de restablecimiento.
+- **Página de configuración y copia de seguridad**: Pulsar el icono de la extensión en la barra del navegador abre `options.html`, con YouTube y X lado a lado junto a paneles independientes de **Herramientas de aprendizaje** y **Copia de seguridad** a la derecha para exportar e importar ajustes en JSON (sin claves API por defecto, con casilla opcional **Incluir claves API** y avisos de estado).
 - **Mejora con IA opcional**: La primera configuración selecciona Bilibili - Index-Translate, cuya API pública oficial no requiere clave. También admite Anthropic - Claude, OpenAI - ChatGPT, Google - Gemini, SpaceXAI - Grok, Meta - Muse, Deepseek, Alibaba - Qwen, Xiaomi - Mimo, Groq, OpenRouter y API compatibles personalizadas. Las traducciones de IA válidas sustituyen la traducción estándar, que permanece disponible cuando falla la IA. La IA no se activa automáticamente.
 - **Procesamiento contextual por lotes**: Las pistas descargables se mejoran en lotes ajustados a la reproducción, con identificadores estables y reintentos limitados; el ASR en vivo de YouTube sigue priorizando la latencia del subtítulo actual.
-- **Respaldo y caché local**: De forma predeterminada se conserva la traducción estándar si la IA no está disponible. Las traducciones validadas se guardan localmente por video, pista, idioma y proveedor para evitar solicitudes repetidas.
+- **Respaldo y caché local**: De forma predeterminada se conserva la traducción estándar si la IA no está disponible. Las traducciones validadas se guardan en caché local y de sesión (manteniéndose incluso tras suspender el service worker de MV3) por video, pista, idioma y proveedor para evitar solicitudes repetidas.
 - **55 idiomas de traducción**: Permite elegir el idioma de destino y selecciona un valor inicial inteligente según el idioma del navegador.
 - **Controles dentro del reproductor**: Activa o desactiva lasDoscas y abre la configuración flotante directamente desde los controles de YouTube o X. El panel flotante se cierra automáticamente al entrar o salir de pantalla completa. En videos de X sin subtítulos, solo se desactiva el interruptor mientras el icono sigue permitiendo abrir los ajustes.
 - **Todos los modos de visualización**: Compatible con la vista predeterminada, el modo cine (YouTube) y la pantalla completa, con rango ampliado de tamaño de fuente en pantalla completa para X (`0.75`–`3.25`, paso `0.1`).
-- **Copia de subtítulos**: Pasa el cursor sobre el área de subtítulos y pulsa el botón de copia para copiar el texto original sin marca de tiempo. Mantén `Shift` al pulsar para añadir el título, la fecha de publicación si está disponible, el enlace del video y el subtítulo con su marca de tiempo.
+- **Copia de subtítulos**: El botón de copia permanece visible al pasar el cursor sobre el área de subtítulos. Púlsalo para copiar el texto original sin marca de tiempo, o mantén `Shift` al pulsar para añadir el título, la fecha de publicación si está disponible, el enlace del video y el subtítulo con su marca de tiempo. Cuando no hay subtítulo activo, el botón aparece atenuado y no sobrescribe el portapapeles.
+- **Herramientas de aprendizaje de idiomas (opcional por plataforma)**: Actívalas por separado para YouTube y/o X desde la página de configuración (desactivadas por defecto). Añade a la izquierda del botón de copia un acceso rápido para **Ocultar/Mostrar traducción** (sincronizado con el interruptor del panel de ajustes) y un menú para exportar subtítulos bilingües en `.srt` o `.txt`.
 - **Estilos detallados**: Configura por separado la visibilidad, el tamaño, la negrita y el color del original y la traducción, además del tamaño y el fondo en pantalla completa.
 - **Guardado inmediato**: Cada cambio se guarda localmente en el momento. La acción de restablecer incluye un breve periodo para deshacerla.
 - **Interfaz trilingüe**: Español, English y chino simplificado, con temas claro y oscuro.
@@ -224,7 +231,7 @@ lasDoscas es una extensión gratuita, de código abierto y ligera de subtítulos
 1. En la página de configuración, **Mejora con IA** se muestra siempre desplegada para YouTube y X; en el panel flotante del reproductor, pulsa la flecha junto a **Mejora con IA** para desplegar u ocultar la sección. El orden de proveedores es Anthropic - Claude, OpenAI - ChatGPT, Google - Gemini, SpaceXAI - Grok, Meta - Muse, Deepseek, Bilibili - Index-Translate, Alibaba - Qwen, Xiaomi - Mimo, Groq, OpenRouter y API compatible personalizada. La primera configuración selecciona Bilibili - Index-Translate, pero la IA requiere activación explícita.
 2. Bilibili - Index-Translate usa la API pública oficial gratuita sin clave. Para otros servicios, introduce la clave API correspondiente. El ID y Base URL se muestran directamente con valores predeterminados. Consulta los ID y la URL de la API en los enlaces oficiales; para una API personalizada, pide la dirección a su proveedor; los botones i ofrecen ayuda y ejemplos. Claude utiliza su API Messages nativa.
 3. **Probar conexión** valida dos subtítulos de ejemplo y puede generar un pequeño cargo. **Aplicar ajustes** guarda el perfil y activa la IA. **Dejar de usar**, a la derecha de Aplicar ajustes, detiene la traducción y mantiene el panel y la configuración editables. La prueba no activa la IA. Editar o probar un borrador no cambia el modelo aplicado.
-4. La clave solo se conserva durante la sesión, salvo que actives su almacenamiento persistente para ese proveedor y plataforma. Las claves de YouTube y X se almacenan por separado y nunca se envían a YouTube ni a X. Una dirección nueva requiere volver a introducir su clave y conceder permiso al sitio.
+4. La clave solo se conserva durante la sesión, salvo que actives su almacenamiento persistente para ese proveedor y plataforma. Las claves de YouTube y X se almacenan por separado y nunca se envían a YouTube ni a X. Para minimizar los permisos al instalar, el acceso a los dominios de proveedores de IA se solicita bajo demanda al probar o aplicar el perfil; cambiar la dirección requiere volver a introducir su clave.
 5. Mantén activada la traducción estándar de respaldo. El botón de IA del subtítulo permite activar/desactivar la mejora.
 
 Si Index-Translate devuelve HTTP 412, ejecuta `python inference/llm/call_api.py --serve` desde el repositorio oficial. Configura `http://127.0.0.1:8080/v1` como Base URL, conserva el ID del modelo, deja la clave vacía y después prueba y aplica los ajustes. [Guía oficial del proxy local](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fbilibili%2FIndex-Translate%2Fblob%2Fmain%2Fdocs%2Fimmersive_translate.md)
@@ -237,10 +244,12 @@ No se cambia automáticamente de modelo. Los perfiles Gemini antiguos sin ID usa
 
 Alibaba - Qwen usa Pekín por defecto. Otras regiones requieren dirección y clave correspondientes. Las URL completas de Chat Completions se normalizan. Se desactiva el razonamiento en modelos DeepSeek, Qwen y MiMo compatibles. Puedes desactivar el modo JSON si la API no lo admite; se siguen validando los ID de subtítulos.
 
-### Copiar subtítulos
+### Copiar subtítulos y herramientas de aprendizaje
 
-- **Pulsa el botón de copia**: Copia el subtítulo original actual sin marca de tiempo.
+- **Pulsa el botón de copia**: Copia el subtítulo original actual sin marca de tiempo (siempre visible al pasar el cursor; atenuado sin sobrescribir el portapapeles cuando no hay subtítulo).
 - **`Shift` + botón de copia**: Copia el título, la fecha de publicación si está disponible, la URL del video y el subtítulo original con su marca de tiempo.
+- **Ocultar/Mostrar traducción** (al activarlo por plataforma en Ajustes): Pulsa el icono del ojo en la barra de subtítulos para alternar la traducción, sincronizado con el interruptor del panel de ajustes.
+- **Exportar subtítulos bilingües** (al activarlo por plataforma en Ajustes): Pulsa el icono de descarga para abrir el menú y guardar los subtítulos bilingües en `.srt` o `.txt`.
 
 ### Notas
 

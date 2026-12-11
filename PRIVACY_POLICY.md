@@ -1,6 +1,6 @@
 # Privacy Policy for lasDoscas - Dual Subtitles for YouTube & X
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## 1. Overview
 
@@ -13,10 +13,12 @@ The extension uses Chrome's storage APIs to store:
 - Subtitle display, language, appearance, and other extension preferences, stored independently for YouTube and X (only UI language and light/dark theme are shared globally).
 - Independent YouTube and X AI provider, API base URL, model, JSON mode, enablement, fallback, and rate-limit settings.
 - Sanitized connection diagnostics (such as an HTTP status and provider error message), retained for the browser session when session storage is available.
-- Source captions and translation results cached by video, caption track, language, and translation provider to reduce repeated requests.
+- Source captions and translation results cached by video, caption track, language, and translation provider (with background translation cache persisted in browser session storage across Manifest V3 service worker restarts) to reduce repeated requests.
 - User-provided AI API keys, stored independently per platform (YouTube and X) and per provider.
 
 AI API keys are stored in browser session storage by default. A key is stored persistently in local browser storage only when the user enables the “Remember key” option for that provider on that platform. Users can remove a selected provider's key through the extension settings.
+
+The Settings page also provides local JSON configuration export and import. Exported files exclude all API keys by default; API keys are included only when the user explicitly checks “Include API keys” before exporting. Imported files are parsed and sanitized locally in the browser and are never uploaded to any developer server.
 
 This locally stored data is not sent to the extension developer.
 
@@ -45,7 +47,7 @@ The connection test sends two fixed example subtitles and their context to the c
 
 The official Bilibili - Index-Translate public API currently accepts requests without an API key. If you supply a key, the extension uses it only for the configured API base URL. Keys authenticate requests with the selected provider and are bound to that address. The extension does not follow redirects for AI requests.
 
-For custom API domains, the extension requests access to the specific HTTPS origin when the user applies or tests the configuration. Other domains listed as optional permissions are not granted automatically.
+To minimize install-time permissions, AI provider API origins (both built-in providers and custom endpoints) are not required upfront in `host_permissions`. Instead, the extension requests access only to the specific endpoint origin via `optional_host_permissions` when the user tests or applies that provider's configuration. Unselected domains are never granted automatically.
 
 If you configure the official Index-Translate local proxy, the extension requests access to the loopback host when you test or apply the profile. Subtitle requests go to the proxy running on your device, which forwards them to Bilibili.
 

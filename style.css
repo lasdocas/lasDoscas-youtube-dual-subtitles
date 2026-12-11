@@ -337,11 +337,18 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   z-index: 2 !important;
 }
 
-.custom-subtitle-wrapper[data-copy-available="true"]:hover .lasdoscas-copy-button,
-.custom-subtitle-wrapper[data-copy-available="true"] .lasdoscas-copy-button:focus-visible {
+.custom-subtitle-wrapper:hover .lasdoscas-copy-button,
+.custom-subtitle-wrapper .lasdoscas-copy-button:focus-visible {
   opacity: 1 !important;
   pointer-events: auto !important;
   transform: translate(0, -50%) !important;
+}
+
+.custom-subtitle-wrapper[data-copy-available="false"]:hover .lasdoscas-copy-button,
+.custom-subtitle-wrapper[data-copy-available="false"] .lasdoscas-copy-button:focus-visible,
+.custom-subtitle-wrapper[data-copy-available="false"][data-export-menu-open="true"] .lasdoscas-copy-button {
+  opacity: 0.42 !important;
+  cursor: default !important;
 }
 
 .lasdoscas-copy-button:hover,
@@ -622,4 +629,176 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   width: 28px !important;
   flex: 0 0 28px !important;
   height: 32px !important;
+}
+
+/* ==========================================
+   Language Learning Tools (Left of Copy Button)
+   ========================================== */
+.custom-subtitle-wrapper[data-trans-hidden="true"] .custom-translated-text {
+  display: none !important;
+}
+
+.custom-subtitle-wrapper[data-learning-tools="true"]:not([data-fs-bg-style="fit"]) {
+  padding-right: 132px !important;
+}
+
+.lasdoscas-learning-tools {
+  position: absolute !important;
+  top: 50% !important;
+  right: 52px !important;
+  display: none !important;
+  align-items: center !important;
+  gap: 4px !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translate(4px, -50%) !important;
+  transition: opacity 140ms ease, transform 140ms ease !important;
+  z-index: 3 !important;
+}
+
+.custom-subtitle-wrapper[data-learning-tools="true"] .lasdoscas-learning-tools {
+  display: inline-flex !important;
+}
+
+.custom-subtitle-wrapper[data-learning-tools="true"]:hover .lasdoscas-learning-tools,
+.custom-subtitle-wrapper[data-learning-tools="true"][data-export-menu-open="true"] .lasdoscas-learning-tools,
+.custom-subtitle-wrapper[data-learning-tools="true"] .lasdoscas-learning-tools:focus-within {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transform: translate(0, -50%) !important;
+}
+
+.custom-subtitle-wrapper[data-learning-tools="true"][data-export-menu-open="true"] .lasdoscas-copy-button {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  transform: translate(0, -50%) !important;
+}
+
+.lasdoscas-learning-btn {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 32px !important;
+  height: 32px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #ffffff !important;
+  cursor: pointer !important;
+  transition: background 120ms ease, color 120ms ease !important;
+}
+
+.lasdoscas-learning-btn:hover,
+.lasdoscas-learning-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.14) !important;
+  outline: none !important;
+}
+
+.lasdoscas-learning-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(99, 230, 190, 0.85) !important;
+}
+
+.lasdoscas-learning-btn svg {
+  width: 17px !important;
+  height: 17px !important;
+  display: block !important;
+  pointer-events: none !important;
+}
+
+.lasdoscas-hide-trans-btn .lasdoscas-eye-off-icon {
+  display: none !important;
+}
+
+.custom-subtitle-wrapper[data-trans-hidden="true"] .lasdoscas-hide-trans-btn {
+  color: #63e6be !important;
+  background: rgba(99, 230, 190, 0.14) !important;
+}
+
+.custom-subtitle-wrapper[data-trans-hidden="true"] .lasdoscas-hide-trans-btn .lasdoscas-eye-open-icon {
+  display: none !important;
+}
+
+.custom-subtitle-wrapper[data-trans-hidden="true"] .lasdoscas-hide-trans-btn .lasdoscas-eye-off-icon {
+  display: block !important;
+}
+
+.lasdoscas-export-btn .lasdoscas-export-done-icon {
+  display: none !important;
+}
+
+.lasdoscas-export-btn.is-exported {
+  color: #63e6be !important;
+}
+
+.lasdoscas-export-btn.is-exported .lasdoscas-export-main-icon {
+  display: none !important;
+}
+
+.lasdoscas-export-btn.is-exported .lasdoscas-export-done-icon {
+  display: block !important;
+}
+
+.lasdoscas-learning-divider {
+  width: 1px !important;
+  height: 18px !important;
+  margin: 0 2px !important;
+  background: rgba(255, 255, 255, 0.2) !important;
+  flex: 0 0 auto !important;
+}
+
+.lasdoscas-export-wrap {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+.lasdoscas-export-menu {
+  position: absolute !important;
+  bottom: calc(100% + 6px) !important;
+  left: 50% !important;
+  transform: translate(-50%, 4px) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  padding: 4px !important;
+  border-radius: 7px !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  background: rgba(20, 20, 20, 0.96) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease !important;
+  z-index: 2147483647 !important;
+}
+
+.custom-subtitle-wrapper[data-export-menu-open="true"] .lasdoscas-export-menu {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transform: translate(-50%, 0) !important;
+}
+
+.lasdoscas-export-option {
+  border: 0 !important;
+  border-radius: 5px !important;
+  padding: 4px 9px !important;
+  margin: 0 !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+  font: 600 11px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  letter-spacing: 0.03em !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  transition: background 120ms ease, color 120ms ease !important;
+}
+
+.lasdoscas-export-option:hover,
+.lasdoscas-export-option:focus-visible {
+  background: rgba(99, 230, 190, 0.24) !important;
+  color: #8ce8cc !important;
+  outline: none !important;
 }

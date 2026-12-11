@@ -136,7 +136,7 @@ const i18nDict = {
     fsBgStyleNone: '无背景',
     fsBgStyleFit: '贴合字幕',
     fsBgStyleFixed: '锁定背景框',
-    normalSize: '字号（默认视图及影院模式）',
+    normalSize: IS_X_PLATFORM ? '字号（默认视图）' : '字号（默认视图及影院模式）',
     fsSize: '字号（全屏）',
     fsBgOpacityLabel: '背景透明度',
     aiSection: 'AI 增强',
@@ -148,7 +148,7 @@ const i18nDict = {
     aiApiKey: 'API Key',
     aiKeyPlaceholder: '粘贴 API Key',
     aiSavedKeyPlaceholder: 'Key 已保存，输入新 Key 可替换',
-    aiStorageHint: '当前浏览器会话内保存，不会发送给 YouTube',
+    aiStorageHint: IS_X_PLATFORM ? '当前浏览器会话内保存，不会发送给 X' : '当前浏览器会话内保存，不会发送给 YouTube',
     aiStorageRememberedHint: '已保存在此设备，关闭浏览器后仍会保留',
     aiRememberKey: '关闭浏览器后仍保留 Key',
     aiFallback: 'AI 不可用时使用标准翻译',
@@ -204,7 +204,7 @@ const i18nDict = {
     fsBgStyleNone: 'None',
     fsBgStyleFit: 'Fit to text',
     fsBgStyleFixed: 'Fixed window',
-    normalSize: 'Font size (default view and theater mode)',
+    normalSize: IS_X_PLATFORM ? 'Font size (default view)' : 'Font size (default view and theater mode)',
     fsSize: 'Font size (fullscreen)',
     fsBgOpacityLabel: 'Background opacity',
     aiSection: 'AI enhancement',
@@ -216,7 +216,7 @@ const i18nDict = {
     aiApiKey: 'API key',
     aiKeyPlaceholder: 'Paste your API key',
     aiSavedKeyPlaceholder: 'Key saved; enter a new key to replace it',
-    aiStorageHint: 'Saved for this browser session, never sent to YouTube',
+    aiStorageHint: IS_X_PLATFORM ? 'Saved for this browser session, never sent to X' : 'Saved for this browser session, never sent to YouTube',
     aiStorageRememberedHint: 'Saved on this device and retained after closing the browser',
     aiRememberKey: 'Keep the key after closing the browser',
     aiFallback: 'Use standard translation if AI is unavailable',
@@ -272,7 +272,7 @@ const i18nDict = {
     fsBgStyleNone: 'Ninguno',
     fsBgStyleFit: 'Ajustado al texto',
     fsBgStyleFixed: 'Ventana fija',
-    normalSize: 'Tamaño de fuente (predeterminado y cine)',
+    normalSize: IS_X_PLATFORM ? 'Tamaño de fuente (predeterminado)' : 'Tamaño de fuente (predeterminado y cine)',
     fsSize: 'Tamaño de fuente (pantalla completa)',
     fsBgOpacityLabel: 'Opacidad del fondo',
     aiSection: 'Mejora con IA',
@@ -284,7 +284,7 @@ const i18nDict = {
     aiApiKey: 'Clave API',
     aiKeyPlaceholder: 'Pega tu clave API',
     aiSavedKeyPlaceholder: 'Clave guardada; introduce otra para reemplazarla',
-    aiStorageHint: 'Guardada durante esta sesión, nunca se envía a YouTube',
+    aiStorageHint: IS_X_PLATFORM ? 'Guardada durante esta sesión, nunca se envía a X' : 'Guardada durante esta sesión, nunca se envía a YouTube',
     aiStorageRememberedHint: 'Guardada en este dispositivo incluso al cerrar el navegador',
     aiRememberKey: 'Conservar la clave al cerrar el navegador',
     aiFallback: 'Usar traducción estándar si la IA no está disponible',
@@ -338,26 +338,7 @@ const i18nDict = {
 // 但设置面板首次打开时下拉框却显示 'en'，两边对不上。现在改成跟 content.js 完全一致的
 // 判断逻辑，两处保持同步。
 function getSmartDefaultLang() {
-  const browserLang = navigator.language || 'en';
-  const lowerLang = browserLang.toLowerCase();
-  const prefix = lowerLang.split('-')[0];
-
-  if (lowerLang === 'zh-tw' || lowerLang === 'zh-hk' || lowerLang === 'zh-mo') return 'zh-TW';
-  if (lowerLang === 'fr-ca') return 'fr-CA';
-  if (prefix === 'zh') return 'zh-CN';
-  if (prefix === 'he' || prefix === 'iw') return 'iw';
-
-  const supportedPrefixes = [
-    'en', 'es', 'fr', 'de', 'ja', 'ko', 'pt', 'id', 'ms', 'ru', 
-    'ar', 'hi', 'ta', 'th', 'vi', 'tr', 'pl', 'nl', 'sv', 'da', 
-    'no', 'fi', 'it', 'ro', 'hu', 'cs', 'hr', 'el', 'tl', 'uk', 
-    'eu', 'ca', 'gl', 'is',
-    // 下面是新增的 17 种语言
-    'sw', 'et', 'lv', 'lt', 'sk', 'sl', 'bg', 'sr', 'ur', 'fa', 
-    'mr', 'bn', 'gu', 'te', 'kn', 'ml', 'am'
-  ];
-  if (supportedPrefixes.includes(prefix)) return prefix;
-  return 'en';
+  return globalThis.LasDoscasShared.getSmartDefaultLang();
 }
 
 const defaultSettings = {
@@ -460,6 +441,11 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       if (enabledEl) enabledEl.checked = tempSettings.enabled;
       updateSubSettingsArea(tempSettings.enabled && (IS_OPTIONS_EMBED || isCCAvailable));
     }
+    if (nextX.showTrans !== undefined) {
+      tempSettings.showTrans = Boolean(nextX.showTrans);
+      const showTransEl = document.getElementById('showTrans');
+      if (showTransEl) showTransEl.checked = tempSettings.showTrans;
+    }
   } else if (!IS_X_PLATFORM) {
     if (changes.aiEnabled) aiSettings.aiEnabled = Boolean(changes.aiEnabled.newValue);
     if (changes.enabled) {
@@ -467,6 +453,11 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       const enabledEl = document.getElementById('enabled');
       if (enabledEl) enabledEl.checked = tempSettings.enabled;
       updateSubSettingsArea(tempSettings.enabled && (IS_OPTIONS_EMBED || isCCAvailable));
+    }
+    if (changes.showTrans) {
+      tempSettings.showTrans = Boolean(changes.showTrans.newValue);
+      const showTransEl = document.getElementById('showTrans');
+      if (showTransEl) showTransEl.checked = tempSettings.showTrans;
     }
   }
 });

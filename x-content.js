@@ -41,28 +41,19 @@
   };
 
   function getSmartDefaultLang() {
-    const browserLang = navigator.language || 'en';
-    const lowerLang = browserLang.toLowerCase();
-    const prefix = lowerLang.split('-')[0];
-    if (lowerLang === 'zh-tw' || lowerLang === 'zh-hk' || lowerLang === 'zh-mo') return 'zh-TW';
-    if (lowerLang === 'fr-ca') return 'fr-CA';
-    if (prefix === 'zh') return 'zh-CN';
-    if (prefix === 'he' || prefix === 'iw') return 'iw';
-    return prefix || 'en';
+    return globalThis.LasDoscasShared.getSmartDefaultLang();
   }
 
   function getDefaultUiLang() {
-    const prefix = (navigator.language || 'en').toLowerCase().split('-')[0];
-    return prefix === 'zh' || prefix === 'es' ? prefix : 'en';
+    return globalThis.LasDoscasShared.getDefaultUiLang();
   }
 
-  function isRtlLanguage(langCode) {
-    const prefix = (langCode || '').toLowerCase().split('-')[0];
-    return ['ar', 'fa', 'he', 'iw', 'ur'].includes(prefix);
+  function isRtlLanguage(lang) {
+    return globalThis.LasDoscasShared.isRtlLanguage(lang);
   }
 
   function isAiTranslationSource(source) {
-    return Boolean(source && globalThis.LasDoscasAI && Object.hasOwn(LasDoscasAI.providers, source));
+    return globalThis.LasDoscasShared.isAiTranslationSource(source);
   }
 
   const X_PLATFORM_DEFAULT_SETTINGS = {
@@ -86,7 +77,8 @@
     aiEnabled: false,
     aiProvider: 'gemini',
     aiFallback: true,
-    aiConnections: {}
+    aiConnections: {},
+    learningToolsEnabled: false
   };
 
   // Effective runtime settings = completely independent X settings + global uiLang
@@ -892,40 +884,11 @@
   }
 
   function buildAiBatchPayload(texts, contextTexts) {
-    return (
-      AI_BATCH_PAYLOAD_PREFIX +
-      JSON.stringify({
-        c: contextTexts,
-        i: texts.map((text, index) => [index, text])
-      })
-    );
+    return globalThis.LasDoscasShared.buildAiBatchPayload(texts, contextTexts, AI_BATCH_PAYLOAD_PREFIX);
   }
 
   function parseAiBatchResponse(responseText, texts) {
-    if (!responseText || typeof responseText !== 'string') return null;
-    try {
-      const cleaned = responseText
-        .trim()
-        .replace(/^```(?:json)?\s*/i, '')
-        .replace(/\s*```$/, '');
-      const parsed = JSON.parse(cleaned);
-      const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.i) ? parsed.i : null;
-      if (!items) return null;
-
-      const mapped = new Map();
-      for (const entry of items) {
-        if (Array.isArray(entry) && entry.length >= 2) {
-          const idx = Number(entry[0]);
-          const val = String(entry[1] || '').trim();
-          if (Number.isInteger(idx) && idx >= 0 && idx < texts.length && val) {
-            mapped.set(texts[idx], val);
-          }
-        }
-      }
-      return mapped.size > 0 ? mapped : null;
-    } catch {
-      return null;
-    }
+    return globalThis.LasDoscasShared.parseAiBatchResponseByText(responseText, texts);
   }
 
   function scheduleAiBatchForWindow(session, centerIndex, priority = 'visible') {
@@ -1085,12 +1048,7 @@
   }
 
   function formatPlaybackTimestamp(seconds) {
-    const safe = Math.max(0, Math.floor(Number(seconds) || 0));
-    const h = Math.floor(safe / 3600);
-    const m = Math.floor((safe % 3600) / 60);
-    const s = safe % 60;
-    const pad = (v) => String(v).padStart(2, '0');
-    return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+    return globalThis.LasDoscasShared.formatPlaybackTimestamp(seconds);
   }
 
   function calculatePlayerScale(playerWidth) {
@@ -1124,9 +1082,12 @@
     const btn = wrapper.querySelector('.lasdoscas-copy-button');
     if (!btn) return;
     const ui = getCopyUiText();
+    const lang = String(currentSettings.uiLang || 'en').toLowerCase().split('-')[0];
+    const emptyLabel = lang === 'zh' ? '当前无字幕' : lang === 'es' ? 'Sin subtítulo ahora' : 'No caption right now';
     const mode = isShiftPressed ? 'full' : 'subtitle';
     btn.setAttribute('data-copy-mode', mode);
-    btn.setAttribute('title', isShiftPressed ? ui.timestamped : ui.subtitle);
+    btn.setAttribute('title', available ? (isShiftPressed ? ui.timestamped : ui.subtitle) : emptyLabel);
+    btn.setAttribute('aria-disabled', available ? 'false' : 'true');
     const mainIcon = btn.querySelector('.lasdoscas-copy-main-icon');
     if (mainIcon) {
       mainIcon.src = chrome.runtime.getURL(isShiftPressed ? 'copyfull48.svg' : 'copy48.svg');
@@ -1134,27 +1095,7 @@
   }
 
   async function writeTextToClipboard(text) {
-    if (navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(text);
-        return true;
-      } catch {
-        // Fall through to execCommand fallback.
-      }
-    }
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
-    document.body.appendChild(ta);
-    ta.select();
-    let ok = false;
-    try {
-      ok = document.execCommand('copy');
-    } catch {
-      ok = false;
-    }
-    ta.remove();
-    return ok;
+    return globalThis.LasDoscasShared.writeTextToClipboard(text);
   }
 
   function ensureWrapperForSession(session) {
@@ -1224,8 +1165,55 @@
         }, COPY_FEEDBACK_DURATION_MS);
       });
 
+      globalThis.LasDoscasShared.mountLearningTools(wrapper, {
+        getUiLang: () => currentSettings.uiLang,
+        getShowTrans: () => Boolean(currentSettings.showTrans),
+        onToggleTranslation: () => {
+          if (!checkContext()) return;
+          const nextShowTrans = !currentSettings.showTrans;
+          currentSettings.showTrans = nextShowTrans;
+          saveXPlatformSettings({ showTrans: nextShowTrans });
+          applyStylesToSession(session);
+          renderActiveCue(true);
+          globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
+            enabled: Boolean(currentSettings.learningToolsEnabled),
+            uiLang: currentSettings.uiLang,
+            showTrans: nextShowTrans
+          });
+        },
+        getFilenameBase: () => {
+          const url = getVideoTweetUrl(session.video) || '';
+          const match = url.match(/status\/(\d+)/);
+          return match ? `x-video-${match[1]}` : 'x-subtitles';
+        },
+        getExportEntries: () => {
+          if (Array.isArray(session.cues) && session.cues.length) {
+            return session.cues.map((cue) => ({
+              start: cue.start || 0,
+              end: cue.end || (cue.start || 0) + 2,
+              source: cue.text || '',
+              translation: session.translations?.get?.(cue.text) || ''
+            }));
+          }
+          const src = wrapper.querySelector('.custom-source-text')?.textContent?.trim() || '';
+          const trans = wrapper.querySelector('.custom-translated-text')?.textContent?.trim() || '';
+          if (!src && !trans) return [];
+          const t = session.video ? session.video.currentTime : 0;
+          return [{ start: t, end: t + 3, source: src, translation: trans }];
+        }
+      });
+      globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
+        enabled: Boolean(currentSettings.learningToolsEnabled),
+        uiLang: currentSettings.uiLang,
+        showTrans: Boolean(currentSettings.showTrans)
+      });
       session.wrapper = wrapper;
     }
+    globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
+      enabled: Boolean(currentSettings.learningToolsEnabled),
+      uiLang: currentSettings.uiLang,
+      showTrans: Boolean(currentSettings.showTrans)
+    });
 
     const isFullscreen = isVideoInFullscreen(session.video);
     if (isFullscreen) {
@@ -1445,6 +1433,7 @@
         stopRenderLoop();
         return;
       }
+      if (document.hidden) return;
       renderActiveCue(false);
     }, RENDER_INTERVAL_MS);
   }
@@ -1635,12 +1624,58 @@
   document.addEventListener('mousemove', onUserActivityReconcile, { passive: true });
   document.addEventListener('pointermove', onUserActivityReconcile, { passive: true });
 
+  let videoScanThrottleTimer = null;
+  const VIDEO_SCAN_THROTTLE_MS = 200;
+
+  function nodeMayContainVideoOrPlayer(node) {
+    if (!node || node.nodeType !== 1) return false;
+    const tag = node.tagName;
+    if (tag === 'VIDEO') return true;
+    if (typeof node.matches === 'function' && node.matches('[data-testid="videoPlayer"], [data-testid="videoComponent"]')) return true;
+    if (typeof node.querySelector === 'function' && node.querySelector('video, [data-testid="videoPlayer"], [data-testid="videoComponent"]')) return true;
+    return false;
+  }
+
+  function mutationsAffectVideoOrControls(mutations) {
+    for (const m of mutations) {
+      if (m.target && m.target.nodeType === 1 && typeof m.target.closest === 'function' && m.target.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"]')) {
+        return true;
+      }
+      for (const node of m.addedNodes) {
+        if (nodeMayContainVideoOrPlayer(node)) return true;
+      }
+      for (const node of m.removedNodes) {
+        if (nodeMayContainVideoOrPlayer(node)) return true;
+      }
+    }
+    return false;
+  }
+
+  function scheduleVideoScan(immediate = false) {
+    if (isOrphaned || document.hidden) return;
+    if (immediate) {
+      if (videoScanThrottleTimer) {
+        clearTimeout(videoScanThrottleTimer);
+        videoScanThrottleTimer = null;
+      }
+      scanForVideos();
+      return;
+    }
+    if (videoScanThrottleTimer) return;
+    videoScanThrottleTimer = setTimeout(() => {
+      videoScanThrottleTimer = null;
+      if (isOrphaned || document.hidden) return;
+      scanForVideos();
+    }, VIDEO_SCAN_THROTTLE_MS);
+  }
+
   function startDomObserver() {
     scanForVideos();
     if (domObserver) domObserver.disconnect();
-    domObserver = new MutationObserver(() => {
-      if (isOrphaned) return;
-      scanForVideos();
+    domObserver = new MutationObserver((mutations) => {
+      if (isOrphaned || document.hidden) return;
+      if (!mutationsAffectVideoOrControls(mutations)) return;
+      scheduleVideoScan(false);
       scheduleControlReconcile();
     });
     domObserver.observe(document.documentElement || document.body, {
@@ -1649,8 +1684,18 @@
     });
 
     if (controlMonitorTimer) clearInterval(controlMonitorTimer);
-    controlMonitorTimer = setInterval(reconcileXPlayerControls, CONTROL_MONITOR_INTERVAL_MS);
+    controlMonitorTimer = setInterval(() => {
+      if (isOrphaned || document.hidden) return;
+      reconcileXPlayerControls();
+    }, CONTROL_MONITOR_INTERVAL_MS);
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (isOrphaned || document.hidden) return;
+    scheduleVideoScan(true);
+    scheduleControlReconcile();
+    renderActiveCue(true);
+  });
 
   // ==========================================
   // Bridge Messages (from x-page-bridge.js)
@@ -1838,9 +1883,14 @@
         applyStylesToSession(activeSession);
       }
 
-      if (activeSession && prevSettings.uiLang !== currentSettings.uiLang) {
+      if (activeSession && (prevSettings.uiLang !== currentSettings.uiLang || prevSettings.learningToolsEnabled !== currentSettings.learningToolsEnabled || prevSettings.showTrans !== currentSettings.showTrans)) {
         updateWrapperAiState(activeSession);
         updateCopyButtonState(activeSession.wrapper);
+        globalThis.LasDoscasShared.syncLearningToolsState(activeSession.wrapper, {
+          enabled: Boolean(currentSettings.learningToolsEnabled),
+          uiLang: currentSettings.uiLang,
+          showTrans: Boolean(currentSettings.showTrans)
+        });
       }
 
       const translationConfigChanged =

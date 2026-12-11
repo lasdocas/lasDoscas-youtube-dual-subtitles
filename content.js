@@ -32,9 +32,8 @@ function isSpaceDelimitedLang(langCode) {
   return !['ja', 'zh', 'ko', 'th', 'lo', 'km', 'my'].includes(prefix);
 }
 
-function isRtlLanguage(langCode) {
-  const prefix = (langCode || '').toLowerCase().split('-')[0];
-  return ['ar', 'fa', 'he', 'iw', 'ur'].includes(prefix);
+function isRtlLanguage(lang) {
+  return globalThis.LasDoscasShared.isRtlLanguage(lang);
 }
 
 function getHintMessage(targetLang) {
@@ -138,30 +137,11 @@ function isYouTubeWatchPage() {
 }
 
 function getSmartDefaultLang() {
-  const browserLang = navigator.language || 'en';
-  const lowerLang = browserLang.toLowerCase();
-  const prefix = lowerLang.split('-')[0];
-
-  if (lowerLang === 'zh-tw' || lowerLang === 'zh-hk' || lowerLang === 'zh-mo') return 'zh-TW';
-  if (lowerLang === 'fr-ca') return 'fr-CA';
-  if (prefix === 'zh') return 'zh-CN';
-  if (prefix === 'he' || prefix === 'iw') return 'iw';
-
-  const supportedPrefixes = [
-    'en', 'es', 'fr', 'de', 'ja', 'ko', 'pt', 'id', 'ms', 'ru', 
-    'ar', 'hi', 'ta', 'th', 'vi', 'tr', 'pl', 'nl', 'sv', 'da', 
-    'no', 'fi', 'it', 'ro', 'hu', 'cs', 'hr', 'el', 'tl', 'uk', 
-    'eu', 'ca', 'gl', 'is',
-    'sw', 'et', 'lv', 'lt', 'sk', 'sl', 'bg', 'sr', 'ur', 'fa', 
-    'mr', 'bn', 'gu', 'te', 'kn', 'ml', 'am'
-  ];
-  if (supportedPrefixes.includes(prefix)) return prefix;
-  return 'en';
+  return globalThis.LasDoscasShared.getSmartDefaultLang();
 }
 
 function getDefaultUiLang() {
-  const prefix = (navigator.language || 'en').toLowerCase().split('-')[0];
-  return prefix === 'zh' || prefix === 'es' ? prefix : 'en';
+  return globalThis.LasDoscasShared.getDefaultUiLang();
 }
 
 
@@ -315,7 +295,7 @@ let currentVideoMetadata = { videoId: '', title: '', publishDate: '' };
 let preloadedTranslations = new Map();
 let translationSources = new Map();
 function isAiTranslationSource(source) {
-  return Object.hasOwn(LasDoscasAI.providers, source);
+  return globalThis.LasDoscasShared.isAiTranslationSource(source);
 }
 function getNextAiIndicatorSessionState(currentState, requestedState) {
   if (currentState === 'enhanced' || requestedState === 'enhanced') return 'enhanced';
@@ -493,6 +473,7 @@ function scheduleSubtitleTranslationCacheSave() {
 
 let currentSettings = {
   enabled: false,
+  learningToolsEnabled: false,
   showSrc: true,
   showTrans: true,
   lang: getSmartDefaultLang(), 
@@ -547,12 +528,27 @@ try {
     } else if (layoutChanged) {
       triggerLayoutUpdate();
     }
+    if (changedKeys.includes('learningToolsEnabled') || changedKeys.includes('showTrans')) {
+      const wrapper = document.querySelector('.custom-subtitle-wrapper');
+      if (wrapper) {
+        globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
+          enabled: Boolean(currentSettings.learningToolsEnabled),
+          uiLang: currentSettings.uiLang,
+          showTrans: Boolean(currentSettings.showTrans)
+        });
+      }
+    }
     if (changedKeys.includes('uiLang')) {
       updateCopyButtonLanguage();
       const wrapper = document.querySelector('.custom-subtitle-wrapper');
       if (wrapper) {
         setWrapperAiDisplayState(wrapper, wrapper.getAttribute('data-ai-state') || 'standby');
         updateLiveAsrIndicator(wrapper);
+        globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
+          enabled: Boolean(currentSettings.learningToolsEnabled),
+          uiLang: currentSettings.uiLang,
+          showTrans: Boolean(currentSettings.showTrans)
+        });
       }
       if (loadingMessageVisible) {
         showLoadingMessage();
@@ -786,15 +782,7 @@ function getCurrentSourceSubtitle(wrapper = document.querySelector('.custom-subt
 }
 
 function formatPlaybackTimestamp(seconds) {
-  const totalSeconds = Math.max(0, Math.floor(Number(seconds) || 0));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const remainingSeconds = totalSeconds % 60;
-
-  if (hours > 0) {
-    return `${hours}:${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
-  }
-  return `${minutes}:${String(remainingSeconds).padStart(2, '0')}`;
+  return globalThis.LasDoscasShared.formatPlaybackTimestamp(seconds);
 }
 
 function buildTimestampedSubtitle(sourceSubtitle) {
@@ -819,27 +807,7 @@ function buildFullCopyText(sourceSubtitle) {
 }
 
 async function writeTextToClipboard(text) {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return;
-    } catch (error) {
-      // Fall through to the selection-based copy path below.
-    }
-  }
-
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.setAttribute('readonly', '');
-  textarea.style.setProperty('position', 'fixed', 'important');
-  textarea.style.setProperty('left', '-9999px', 'important');
-  textarea.style.setProperty('top', '0', 'important');
-  document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
-  const copied = document.execCommand('copy');
-  textarea.remove();
-  if (!copied) throw new Error('Clipboard write was rejected');
+  await globalThis.LasDoscasShared.writeTextToClipboard(text, { throwOnFailure: true });
 }
 
 function updateCopyButtonLanguage(wrapper = document.querySelector('.custom-subtitle-wrapper')) {
@@ -847,8 +815,14 @@ function updateCopyButtonLanguage(wrapper = document.querySelector('.custom-subt
   if (!button) return;
 
   const text = getCopyUiText();
-  const label = button.getAttribute('data-copy-mode') === 'full' ? text.fullLabel : text.subtitleLabel;
-  button.setAttribute('aria-label', button.classList.contains('is-copied') ? text.copied : label);
+  const isAvailable = wrapper.getAttribute('data-copy-available') === 'true';
+  const lang = String(currentSettings.uiLang || 'en').toLowerCase().split('-')[0];
+  const emptyLabel = lang === 'zh' ? '当前无字幕' : lang === 'es' ? 'Sin subtítulo ahora' : 'No caption right now';
+  const modeLabel = button.getAttribute('data-copy-mode') === 'full' ? text.fullLabel : text.subtitleLabel;
+  const label = button.classList.contains('is-copied') ? text.copied : (isAvailable ? modeLabel : emptyLabel);
+  button.setAttribute('aria-label', label);
+  button.setAttribute('title', label);
+  button.setAttribute('aria-disabled', isAvailable ? 'false' : 'true');
 }
 
 function updateCopyButtonIcon(wrapper = document.querySelector('.custom-subtitle-wrapper')) {
@@ -868,7 +842,10 @@ function updateCopyAvailability(wrapper = document.querySelector('.custom-subtit
   const isAvailable = !loadingMessageVisible && Boolean(getCurrentSourceSubtitle(wrapper));
   const button = wrapper.querySelector('.lasdoscas-copy-button');
   wrapper.setAttribute('data-copy-available', isAvailable ? 'true' : 'false');
-  if (button) button.tabIndex = isAvailable ? 0 : -1;
+  if (button) {
+    button.tabIndex = isAvailable ? 0 : -1;
+    updateCopyButtonLanguage(wrapper);
+  }
 }
 
 function showCopySuccess(button) {
@@ -1145,6 +1122,50 @@ function ensureSubtitleContainer() {
     wrapper.style.setProperty('color-scheme', 'only light', 'important');
     bindAiToggleButton(wrapper);
     bindCopyButton(wrapper);
+    globalThis.LasDoscasShared.mountLearningTools(wrapper, {
+      getUiLang: () => currentSettings.uiLang,
+      getShowTrans: () => Boolean(currentSettings.showTrans),
+      onToggleTranslation: () => {
+        if (!checkContext()) return;
+        const nextShowTrans = !currentSettings.showTrans;
+        currentSettings.showTrans = nextShowTrans;
+        chrome.storage.local.set({ showTrans: nextShowTrans });
+        triggerLayoutUpdate();
+        if (!nextShowTrans) {
+          resetAiTranslationScheduling();
+        } else if (trackMode === TRACK_MODE.FILE_READY) {
+          pendingFileCueIndex = -1;
+          renderedFileCueIndex = -1;
+          renderFileCue();
+        }
+        globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
+          enabled: Boolean(currentSettings.learningToolsEnabled),
+          uiLang: currentSettings.uiLang,
+          showTrans: nextShowTrans
+        });
+      },
+      getFilenameBase: () => (document.title || '').replace(/\s*-\s*YouTube$/i, '').trim() || 'youtube-subtitles',
+      getExportEntries: () => {
+        if (Array.isArray(preloadedSentencesList) && preloadedSentencesList.length) {
+          return preloadedSentencesList.map((cue, idx) => {
+            const nextCue = preloadedSentencesList[idx + 1];
+            const end = Number.isFinite(cue.end) ? cue.end : (nextCue ? nextCue.start : (cue.start || 0) + 2);
+            return {
+              start: cue.start || 0,
+              end,
+              source: cue.text || '',
+              translation: preloadedTranslations.get(cue.text) || ''
+            };
+          });
+        }
+        const src = wrapper.querySelector('.custom-source-text')?.textContent?.trim() || '';
+        const trans = wrapper.querySelector('.custom-translated-text')?.textContent?.trim() || '';
+        if (!src && !trans) return [];
+        const video = document.querySelector('video');
+        const t = video ? video.currentTime : 0;
+        return [{ start: t, end: t + 3, source: src, translation: trans }];
+      }
+    });
   }
 
   if (layoutMode === 'fullscreen') {
@@ -1181,6 +1202,11 @@ function ensureSubtitleContainer() {
   updateCopyButtonLanguage(wrapper);
   updateCopyAvailability(wrapper);
   updateLiveAsrIndicator(wrapper);
+  globalThis.LasDoscasShared.syncLearningToolsState(wrapper, {
+    enabled: Boolean(currentSettings.learningToolsEnabled),
+    uiLang: currentSettings.uiLang,
+    showTrans: Boolean(currentSettings.showTrans)
+  });
   return wrapper;
 }
 
@@ -3058,24 +3084,7 @@ function isAiBatchLargeEnough(texts, allowShortBatch = false) {
 }
 
 function parseAiBatchResponse(responseText, texts) {
-  const trimmed = String(responseText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  const objectStart = trimmed.indexOf('{');
-  const objectEnd = trimmed.lastIndexOf('}');
-  if (objectStart < 0 || objectEnd <= objectStart) return new Map();
-  try {
-    const parsed = JSON.parse(trimmed.slice(objectStart, objectEnd + 1));
-    if (!Array.isArray(parsed?.i)) return new Map();
-    const translations = new Map();
-    parsed.i.forEach((item) => {
-      if (!Array.isArray(item) || !Number.isInteger(item[0]) || item[0] < 0 ||
-          item[0] >= texts.length || typeof item[1] !== 'string') return;
-      const translation = item[1].trim();
-      if (translation && !translations.has(item[0])) translations.set(item[0], translation);
-    });
-    return translations;
-  } catch {
-    return new Map();
-  }
+  return globalThis.LasDoscasShared.parseAiBatchResponseByIndex(responseText, texts);
 }
 
 function getAppliedAiResult(sourceText) {
@@ -3499,7 +3508,10 @@ function startFileRenderer() {
   stopFileRenderer();
   renderFileCue();
   const renderInterval = isAutoGenerated ? AUTO_FILE_RENDER_INTERVAL_MS : FILE_RENDER_INTERVAL_MS;
-  fileRendererTimer = setInterval(renderFileCue, renderInterval);
+  fileRendererTimer = setInterval(() => {
+    if (document.hidden) return;
+    renderFileCue();
+  }, renderInterval);
 }
 
 function stopFileRenderer() {
@@ -4290,5 +4302,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     toggleFullscreenSettings();
   } else if (message.action === "close_settings_panel") {
     removeFullscreenSettings();
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || isOrphaned || !checkContext()) return;
+  if (isYouTubeWatchPage()) {
+    ensurePlayerPluginControl();
+    if (fileRendererTimer) renderFileCue();
   }
 });

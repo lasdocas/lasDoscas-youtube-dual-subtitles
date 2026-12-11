@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "4.7.6",
+  "version": "4.7.10",
   "description": "__MSG_extDesc__",
   "default_locale": "en",
   "author": "lasdocas",
@@ -10,18 +10,6 @@
   ],
   "host_permissions": [
     "https://translate.googleapis.com/*",
-    "https://generativelanguage.googleapis.com/*",
-    "https://api.anthropic.com/*",
-    "https://api.openai.com/*",
-    "https://api.x.ai/*",
-    "https://api.meta.ai/*",
-    "https://api.xiaomimimo.com/*",
-    "https://api.groq.com/*",
-    "https://openrouter.ai/*",
-    "https://api.deepseek.com/*",
-    "https://index-translate.bilibili.com/*",
-    "https://dashscope.aliyuncs.com/*",
-    "https://dashscope-intl.aliyuncs.com/*",
     "*://*.youtube.com/*",
     "*://x.com/*",
     "*://*.x.com/*",
@@ -38,6 +26,7 @@
       "resources": [
         "popup.html",
         "popup.js",
+        "shared-utils.js",
         "ai-config.js",
         "ai-model-ui.js",
         "style.css",
@@ -92,6 +81,7 @@
       ],
       "js": [
         "localization.js",
+        "shared-utils.js",
         "ai-config.js",
         "content.js"
       ],
@@ -123,6 +113,7 @@
       ],
       "js": [
         "localization.js",
+        "shared-utils.js",
         "ai-config.js",
         "x-content.js"
       ],

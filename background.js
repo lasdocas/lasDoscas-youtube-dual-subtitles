@@ -3,7 +3,12 @@ importScripts('ai-config.js');
 const TRANSLATION_CACHE_MAX_ENTRIES = 500;
 const TRANSLATION_CACHE_TTL_MS = 30 * 60 * 1000;
 const TRANSLATION_CACHE_MAX_SOURCE_LENGTH = 2000;
+const TRANSLATION_CACHE_STORAGE_KEY = 'lasdoscasTranslationCacheV1';
+const TRANSLATION_CACHE_PERSIST_DEBOUNCE_MS = 1200;
+const TRANSLATION_CACHE_MAX_PERSIST_CHARS = 1200000;
 const translationCache = new Map();
+let translationCacheLoadPromise = null;
+let translationCachePersistTimer = null;
 // Provider defaults and editable connection profiles are shared with the popup.
 const AI_PROVIDER_CONFIG = LasDoscasAI.providers;
 const AI_PROVIDER_STORAGE_KEY = 'aiProvider';
@@ -578,12 +583,18 @@ function getGeminiTranslation(text, sourceLang, targetLang, priority = 'visible'
     String(targetLang || '').toLowerCase(),
     text
   ].join('\u0000');
-  if (!isBatch) {
-    const cachedTranslation = getCachedTranslation(cacheKey);
-    if (cachedTranslation !== null) {
-      return Promise.resolve({ translation: cachedTranslation, cached: true });
+  return ensureTranslationCacheLoaded().then(() => {
+    if (!isBatch) {
+      const cachedTranslation = getCachedTranslation(cacheKey);
+      if (cachedTranslation !== null) {
+        return { translation: cachedTranslation, cached: true };
+      }
     }
-  }
+    return getGeminiTranslationUncached(text, sourceLang, targetLang, priority, requestContext, connection, cacheKey, isBatch);
+  });
+}
+
+function getGeminiTranslationUncached(text, sourceLang, targetLang, priority, requestContext, connection, cacheKey, isBatch) {
   const inflightKey = `${cacheKey}\u0000${requestContext.sessionKey || ''}`;
   if (geminiInflightTranslations.has(inflightKey)) return geminiInflightTranslations.get(inflightKey);
 
@@ -628,6 +639,7 @@ function getAiTranslation(
         text
       ].join('\u0000');
       if (!isBatch) {
+        await ensureTranslationCacheLoaded();
         const cachedTranslation = getCachedTranslation(cacheKey);
         if (cachedTranslation !== null) {
           publishAiDiagnostic(provider, connection, { ok: true });
@@ -647,11 +659,85 @@ function getAiTranslation(
   });
 }
 
+function ensureTranslationCacheLoaded() {
+  if (translationCacheLoadPromise) return translationCacheLoadPromise;
+  const storage = chrome.storage?.session;
+  if (!storage?.get) {
+    translationCacheLoadPromise = Promise.resolve();
+    return translationCacheLoadPromise;
+  }
+  translationCacheLoadPromise = new Promise((resolve) => {
+    try {
+      storage.get([TRANSLATION_CACHE_STORAGE_KEY], (data) => {
+        if (chrome.runtime.lastError) {
+          resolve();
+          return;
+        }
+        const entries = data?.[TRANSLATION_CACHE_STORAGE_KEY];
+        const now = Date.now();
+        if (Array.isArray(entries)) {
+          for (const item of entries) {
+            if (!Array.isArray(item) || item.length < 3) continue;
+            const [key, translation, expiresAt] = item;
+            if (typeof key !== 'string' || typeof translation !== 'string' || typeof expiresAt !== 'number') continue;
+            if (expiresAt <= now) continue;
+            if (!translationCache.has(key)) {
+              translationCache.set(key, { translation, expiresAt });
+            }
+          }
+          while (translationCache.size > TRANSLATION_CACHE_MAX_ENTRIES) {
+            const oldestKey = translationCache.keys().next().value;
+            translationCache.delete(oldestKey);
+          }
+        }
+        resolve();
+      });
+    } catch {
+      resolve();
+    }
+  });
+  return translationCacheLoadPromise;
+}
+
+function scheduleTranslationCachePersist() {
+  const storage = chrome.storage?.session;
+  if (!storage?.set) return;
+  if (translationCachePersistTimer) clearTimeout(translationCachePersistTimer);
+  translationCachePersistTimer = setTimeout(() => {
+    translationCachePersistTimer = null;
+    const now = Date.now();
+    const serialized = [];
+    let totalChars = 0;
+    const entries = Array.from(translationCache.entries());
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const [key, entry] = entries[i];
+      if (!entry || entry.expiresAt <= now) {
+        translationCache.delete(key);
+        continue;
+      }
+      const itemChars = key.length + entry.translation.length + 24;
+      if (totalChars + itemChars > TRANSLATION_CACHE_MAX_PERSIST_CHARS) break;
+      totalChars += itemChars;
+      serialized.push([key, entry.translation, entry.expiresAt]);
+      if (serialized.length >= TRANSLATION_CACHE_MAX_ENTRIES) break;
+    }
+    serialized.reverse();
+    try {
+      storage.set({ [TRANSLATION_CACHE_STORAGE_KEY]: serialized }, () => {
+        const _ignore = chrome.runtime.lastError;
+      });
+    } catch {
+      // Ignore transient storage errors
+    }
+  }, TRANSLATION_CACHE_PERSIST_DEBOUNCE_MS);
+}
+
 function getCachedTranslation(cacheKey) {
   if (!translationCache.has(cacheKey)) return null;
   const entry = translationCache.get(cacheKey);
   if (entry.expiresAt <= Date.now()) {
     translationCache.delete(cacheKey);
+    scheduleTranslationCachePersist();
     return null;
   }
   translationCache.delete(cacheKey);
@@ -671,6 +757,7 @@ function cacheTranslation(cacheKey, translation, sourceLength) {
     const oldestKey = translationCache.keys().next().value;
     translationCache.delete(oldestKey);
   }
+  scheduleTranslationCachePersist();
 }
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -792,39 +879,44 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     const translationCacheKey = `${String(targetLang).toLowerCase()}\u0000${safeText}`;
-    const cachedTranslation = getCachedTranslation(translationCacheKey);
-    if (cachedTranslation !== null) {
-      sendResponse({ translation: cachedTranslation, source: 'standard' });
-      return false;
-    }
-
-    // 使用净化后的 safeText 和严格的 encodeURIComponent 组装 URL
     const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(safeText)}`;
 
-    // 封装一个带重试机制的异步请求函数
     const fetchWithRetry = async (targetUrl, retries = 2) => {
       for (let i = 0; i <= retries; i++) {
         try {
           const response = await fetch(targetUrl);
-          
-          // 如果是 50x 服务器错误，且还有重试次数，就稍微等一下再试
           if (response.status >= 500 && i < retries) {
             console.info(`[lasDoscas 翻译 API 波动] 状态码 ${response.status}，准备进行第 ${i + 1} 次重试...`);
-            await new Promise(resolve => setTimeout(resolve, 800)); // 暂停 800 毫秒
+            await new Promise(resolve => setTimeout(resolve, 800));
             continue;
           }
-          return response; // 成功（或遇到 403/429 等非服务器错误，或重试耗尽），直接返回
+          return response;
         } catch (err) {
-          // 捕获纯网络断开的情况
           if (i === retries) throw err;
           await new Promise(resolve => setTimeout(resolve, 800));
         }
       }
     };
 
-    // 使用封装好的函数发起请求
-    fetchWithRetry(url)
+    ensureTranslationCacheLoaded()
+      .then(() => {
+        const cachedTranslation = getCachedTranslation(translationCacheKey);
+        if (cachedTranslation !== null) {
+          sendResponse({ translation: cachedTranslation, source: 'standard' });
+          return null;
+        }
+        return fetchWithRetry(url);
+      })
       .then(async response => {
+        if (!response) return undefined;
+        return response;
+      })
+      .then(async response => {
+        if (response === undefined) return '__CACHED_HANDLED__';
+        return response;
+      })
+      .then(async response => {
+        if (response === '__CACHED_HANDLED__') return '__CACHED_HANDLED__';
         if (!response.ok) {
           // 【优化 2：拦截 500 错误并优雅降级】
           // 如果重试结束后依然是 500 系列错误，静默拦截，不再抛出异常 (throw Error)
@@ -852,6 +944,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return response.json();
       })
       .then(data => {
+        if (data === '__CACHED_HANDLED__') return;
         // 【优化 2 续：接收 null，优雅降级】
         if (!data) {
           sendResponse({ translation: "", source: '' });
