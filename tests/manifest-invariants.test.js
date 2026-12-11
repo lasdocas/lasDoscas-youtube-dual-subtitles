@@ -62,3 +62,20 @@ test('options theme labels use 浅色/深色 and popup.html has no duplicate dar
     false
   );
 });
+
+test('YouTube player control bar cleans up on orphan, supports nested pill containers, and options footer matches spec', () => {
+  const contentJs = fs.readFileSync(path.join(rootDir, 'content.js'), 'utf8');
+  const styleCss = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+  const optionsHtml = fs.readFileSync(path.join(rootDir, 'options.html'), 'utf8');
+  const optionsJs = fs.readFileSync(path.join(rootDir, 'options.js'), 'utf8');
+
+  assert.ok(contentJs.includes('.lasdoscas-player-control:not([data-platform="x"])'));
+  assert.ok(contentJs.includes('width="24" height="24"'));
+  assert.ok(contentJs.includes('ccBtn.parentElement && controls.contains(ccBtn.parentElement)'));
+  assert.ok(!styleCss.includes('float: left !important;'));
+  assert.ok(styleCss.includes('.ytp-big-mode .lasdoscas-player-control'));
+  assert.ok(optionsHtml.includes('href="https://github.com/lasdocas"'));
+  assert.ok(optionsHtml.includes('id="optionsFooterText"'));
+  assert.ok(optionsJs.includes("footerCrafted: 'Crafted with love by lasdocas'"));
+  assert.ok(optionsJs.includes("footerCrafted: 'Hecho con cariño por lasdocas'"));
+});

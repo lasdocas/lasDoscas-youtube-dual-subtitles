@@ -433,10 +433,12 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   --lasdoscas-player-icon-size: 24px;
   position: relative !important;
   display: inline-flex !important;
+  flex: 0 0 auto !important;
   flex-direction: row !important;
   align-items: center !important;
+  align-self: center !important;
   justify-content: center !important;
-  vertical-align: middle !important;
+  vertical-align: top !important;
   line-height: 0 !important;
   gap: 1px !important;
   height: 100% !important;
@@ -446,7 +448,11 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   background: transparent !important;
   color: #fff !important;
   white-space: nowrap !important;
-  float: left !important;
+}
+
+.ytp-big-mode .lasdoscas-player-control {
+  --lasdoscas-control-bg-height: 36px;
+  --lasdoscas-player-icon-size: 26px;
 }
 
 .lasdoscas-player-control::before {
@@ -474,12 +480,15 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   align-items: center !important;
   justify-content: center !important;
   width: 36px !important;
+  min-width: 36px !important;
   flex: 0 0 36px !important;
   height: 100% !important;
   padding: 0 !important;
   margin: 0 !important;
   border: 0 !important;
   border-radius: 0 !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
   background: transparent !important;
   cursor: pointer !important;
   vertical-align: middle !important;

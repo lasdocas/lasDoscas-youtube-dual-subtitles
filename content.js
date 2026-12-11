@@ -98,6 +98,9 @@ function dieQuietly() {
   resetPlayerElementCache();
   document.body?.removeAttribute('data-yt-dual-sub-active');
   document.querySelector('.custom-subtitle-wrapper')?.remove();
+  document.querySelectorAll('.lasdoscas-player-control:not([data-platform="x"])').forEach((el) => el.remove());
+  playerPluginControl = null;
+  playerPluginSwitch = null;
   
   if (observer) observer.disconnect();
   if (flexyObserver) flexyObserver.disconnect();
@@ -1491,6 +1494,11 @@ function ensurePlayerPluginControl() {
   const { ccBtn, controls } = getPlayerControlsContext();
   if (!controls) return false;
 
+  const targetContainer =
+    ccBtn && ccBtn.parentElement && controls.contains(ccBtn.parentElement)
+      ? ccBtn.parentElement
+      : controls;
+
   let control = controls.querySelector('.lasdoscas-player-control');
   if (!control) {
     control = document.createElement('div');
@@ -1499,7 +1507,7 @@ function ensurePlayerPluginControl() {
     control.setAttribute('aria-label', 'lasDoscas controls');
     control.innerHTML = `
       <button type="button" class="lasdoscas-player-icon ytp-button" aria-label="lasDoscas settings" title="lasDoscas settings">
-        <img alt="" src="${chrome.runtime.getURL('icon48.png')}">
+        <img alt="" width="24" height="24" src="${chrome.runtime.getURL('icon48.png')}">
       </button>
       <label class="lasdoscas-player-switch" title="Toggle lasDoscas subtitles">
         <input type="checkbox" aria-label="Toggle lasDoscas subtitles">
@@ -1518,11 +1526,13 @@ function ensurePlayerPluginControl() {
       if (isOrphaned) return;
       chrome.storage.local.set({ enabled: input.checked });
     });
-    if (ccBtn && ccBtn.parentNode === controls) {
-      controls.insertBefore(control, ccBtn.nextSibling);
+    if (ccBtn && ccBtn.parentNode === targetContainer) {
+      targetContainer.insertBefore(control, ccBtn.nextSibling);
     } else {
-      controls.appendChild(control);
+      targetContainer.appendChild(control);
     }
+  } else if (ccBtn && ccBtn.parentNode === targetContainer && control.parentNode !== targetContainer) {
+    targetContainer.insertBefore(control, ccBtn.nextSibling);
   }
 
   playerPluginControl = control;

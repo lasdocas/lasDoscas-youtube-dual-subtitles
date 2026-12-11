@@ -31,7 +31,8 @@
       importErrorInvalidJson: '导入失败：文件不是有效的 JSON 格式。',
       importErrorInvalidFormat: '导入失败：不是有效的 lasDoscas 配置文件。',
       importErrorEmpty: '导入失败：配置文件中未找到可导入的设置项。',
-      importErrorRead: '导入失败：无法读取所选文件。'
+      importErrorRead: '导入失败：无法读取所选文件。',
+      footerCrafted: 'Crafted with love by lasdocas'
     },
     en: {
       pageTitle: 'lasDoscas — Dual Subtitles Settings',
@@ -60,7 +61,8 @@
       importErrorInvalidJson: 'Import failed: file is not valid JSON.',
       importErrorInvalidFormat: 'Import failed: unrecognized lasDoscas settings file.',
       importErrorEmpty: 'Import failed: no valid settings found in this file.',
-      importErrorRead: 'Import failed: could not read the selected file.'
+      importErrorRead: 'Import failed: could not read the selected file.',
+      footerCrafted: 'Crafted with love by lasdocas'
     },
     es: {
       pageTitle: 'lasDoscas — Configuración de subtítulos bilingües',
@@ -89,7 +91,8 @@
       importErrorInvalidJson: 'Error al importar: el archivo no es un JSON válido.',
       importErrorInvalidFormat: 'Error al importar: archivo de configuración de lasDoscas no válido.',
       importErrorEmpty: 'Error al importar: no se encontraron ajustes válidos en el archivo.',
-      importErrorRead: 'Error al importar: no se pudo leer el archivo seleccionado.'
+      importErrorRead: 'Error al importar: no se pudo leer el archivo seleccionado.',
+      footerCrafted: 'Hecho con cariño por lasdocas'
     }
   };
 
@@ -161,6 +164,8 @@
     setText('exportIncludeKeysHint', dict.includeApiKeysHint);
     setText('exportConfigBtnText', dict.exportBtn);
     setText('importConfigBtnText', dict.importBtn);
+    const extVersion = chrome?.runtime?.getManifest?.()?.version || '4.7.11';
+    setText('optionsFooterText', `v${extVersion} | ${dict.footerCrafted} | 2026`);
     updateThemeButtonLabel();
     renderBackupStatus();
   }
