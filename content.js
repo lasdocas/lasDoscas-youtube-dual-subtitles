@@ -271,6 +271,9 @@ function getTrackBannerTextMap() {
       autoTranslateInlineTo: '至',
       ccOffText: 'YouTube 字幕已关闭',
       enableCcBtn: '打开',
+      aiProviderChangedText: '已切换 AI 服务商，重新翻译？',
+      yesBtn: '是',
+      noBtn: '否',
       switchBtn: '切换',
       cancelBtn: '取消',
       switching: '切换中...',
@@ -283,6 +286,9 @@ function getTrackBannerTextMap() {
       autoTranslateInlineTo: 'a',
       ccOffText: 'Subtítulos de YouTube desactivados',
       enableCcBtn: 'Activar',
+      aiProviderChangedText: 'Proveedor de IA cambiado. ¿Retraducir?',
+      yesBtn: 'Sí',
+      noBtn: 'No',
       switchBtn: 'Cambiar',
       cancelBtn: 'Cancelar',
       switching: 'Cambiando...',
@@ -295,6 +301,9 @@ function getTrackBannerTextMap() {
       autoTranslateInlineTo: 'to',
       ccOffText: 'YouTube captions are off',
       enableCcBtn: 'Turn on',
+      aiProviderChangedText: 'AI provider changed. Retranslate?',
+      yesBtn: 'Yes',
+      noBtn: 'No',
       switchBtn: 'Switch',
       cancelBtn: 'Cancel',
       switching: 'Switching...',
@@ -444,7 +453,7 @@ function updateTrackBanner(wrapper = document.querySelector('.custom-subtitle-wr
   const currentVid = getCurrentVideoId() || '';
   const state = activeTrackBannerState;
 
-  if (!state || !state.track || (state.videoId && currentVid && state.videoId !== currentVid)) {
+  if (!state || (!state.track && state.mode !== 'ai-provider-changed') || (state.videoId && currentVid && state.videoId !== currentVid)) {
     if (banner) {
       banner.hidden = true;
       banner.textContent = '';
@@ -461,10 +470,72 @@ function updateTrackBanner(wrapper = document.querySelector('.custom-subtitle-wr
   }
 
   const copy = getTrackBannerTextMap();
-  const label = formatTrackDisplayLabel(state.track);
   banner.hidden = false;
   banner.textContent = '';
   wrapper.setAttribute('data-track-banner-open', 'true');
+
+  if (state.mode === 'ai-provider-changed') {
+    const textEl = document.createElement('span');
+    textEl.className = 'lasdoscas-track-banner-text';
+    textEl.textContent = copy.aiProviderChangedText;
+    banner.appendChild(textEl);
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'lasdoscas-track-banner-actions';
+
+    const yesBtn = document.createElement('button');
+    yesBtn.type = 'button';
+    yesBtn.className = 'lasdoscas-track-banner-btn is-primary';
+    yesBtn.textContent = copy.yesBtn;
+    yesBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      activeTrackBannerState = null;
+      updateTrackBanner(wrapper);
+      const cacheKey = getSubtitleCacheKey();
+      if (cacheKey) {
+        try { chrome.storage.local.remove(cacheKey); } catch { /* ignore */ }
+      }
+      lastText = '';
+      lastMatchedSource = '';
+      lastAiIndicatorSource = '';
+      preloadedTranslations.clear();
+      translationSources.clear();
+      aiTranslationOrigins.clear();
+      settledAiTranslations.clear();
+      failedAiTranslations.clear();
+      aiTranslationAttempts.clear();
+      resetAiTranslationScheduling();
+      aiTranslationStates.clear();
+      setWrapperAiDisplayState(wrapper, currentSettings.aiEnabled ? 'standby' : 'off');
+      beginTrackLoad('retranslate with new AI provider');
+    });
+
+    const noBtn = document.createElement('button');
+    noBtn.type = 'button';
+    noBtn.className = 'lasdoscas-track-banner-btn is-secondary';
+    noBtn.textContent = copy.noBtn;
+    noBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      activeTrackBannerState = null;
+      updateTrackBanner(wrapper);
+      if (canRunAiPlayback()) {
+        if (trackMode === TRACK_MODE.FILE_READY) {
+          void startInitialFileAiWarmup(trackLoadGeneration);
+          renderFileCue();
+        } else {
+          flushRealtimeAiBatch();
+        }
+      }
+    });
+
+    actionsEl.append(yesBtn, noBtn);
+    banner.appendChild(actionsEl);
+    return;
+  }
+
+  const label = formatTrackDisplayLabel(state.track);
 
   const textEl = document.createElement('span');
   textEl.className = 'lasdoscas-track-banner-text';
@@ -728,16 +799,15 @@ function getSubtitleCacheKey() {
   const videoId = String(currentVideoMetadata.videoId || getCurrentVideoId() || '').trim();
   const trackKey = String(currentTrackKey || '').trim();
   const language = String(currentSettings.lang || '').toLowerCase();
-  const provider = currentSettings.aiEnabled ? String(currentSettings.aiProvider || 'gemini') : 'standard';
-  const identity = trackKey + (currentSettings.aiEnabled
-    ? `|${LasDoscasAI.fingerprint(provider, currentSettings)}` : '');
+  const modeBucket = currentSettings.aiEnabled ? 'ai' : 'standard';
+  const identity = trackKey;
   if (!videoId || !trackKey || !language) return '';
   // Keep storage keys compact even when YouTube's baseUrl is long.
   let hash = 5381;
   for (let index = 0; index < identity.length; index += 1) {
     hash = ((hash * 33) ^ identity.charCodeAt(index)) >>> 0;
   }
-  return `lasdoscasSubtitleCache:${videoId}:${hash.toString(16)}:${language}:${provider}`;
+  return `lasdoscasSubtitleCache:${videoId}:${hash.toString(16)}:${language}:${modeBucket}`;
 }
 
 function loadSubtitleTranslationCache() {
@@ -886,8 +956,14 @@ try {
       renderedFileCueIndex = -1;
       renderFileCue();
     }
-    if (changes.lang || changes.enabled || changes.aiEnabled || changes.aiProvider || changes.aiFallback || changes.aiConnections ||
-        changedKeys.some(key => /ApiKey(?:BaseUrl)?$/.test(key))) {
+    const fullReloadChanged = Boolean(changes.lang || changes.enabled || changes.aiEnabled || changes.aiFallback);
+    const aiProviderConfigChanged = Boolean(
+      changes.aiProvider ||
+      changes.aiConnections ||
+      changedKeys.some(key => /ApiKey(?:BaseUrl)?$/.test(key))
+    );
+
+    if (fullReloadChanged) {
       lastText = ""; 
       lastMatchedSource = "";
       lastAiIndicatorSource = "";
@@ -905,6 +981,23 @@ try {
         cancelTrackLoad();
         stopFileRenderer();
         resetLiveAsrBuffer();
+      }
+    } else if (aiProviderConfigChanged && currentSettings.enabled && currentSettings.aiEnabled) {
+      resetAiTranslationScheduling();
+      failedAiTranslations.clear();
+      aiTranslationAttempts.clear();
+      if (hasAnyAiTranslationInTrack()) {
+        setTrackBanner({
+          mode: 'ai-provider-changed',
+          videoId: getCurrentVideoId() || ''
+        });
+      } else if (canRunAiPlayback()) {
+        if (trackMode === TRACK_MODE.FILE_READY) {
+          void startInitialFileAiWarmup(trackLoadGeneration);
+          renderFileCue();
+        } else {
+          flushRealtimeAiBatch();
+        }
       }
     }
   });

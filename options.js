@@ -164,7 +164,7 @@
     setText('exportIncludeKeysHint', dict.includeApiKeysHint);
     setText('exportConfigBtnText', dict.exportBtn);
     setText('importConfigBtnText', dict.importBtn);
-    const extVersion = chrome?.runtime?.getManifest?.()?.version || '4.7.16';
+    const extVersion = chrome?.runtime?.getManifest?.()?.version || '4.7.17';
     setText('optionsFooterText', `v${extVersion} | ${dict.footerCrafted} | 2026`);
     updateThemeButtonLabel();
     renderBackupStatus();

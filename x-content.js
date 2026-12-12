@@ -874,17 +874,104 @@
   function getXSubtitleCacheKey(session) {
     if (!session?.cues?.length) return '';
     const lang = currentSettings.lang || 'en';
-    const provider = currentSettings.aiEnabled ? (currentSettings.aiProvider || 'gemini') : 'standard';
-    const aiFingerprint = currentSettings.aiEnabled && globalThis.LasDoscasAI
-      ? LasDoscasAI.fingerprint(provider, currentSettings)
-      : '';
+    const modeBucket = currentSettings.aiEnabled ? 'ai' : 'standard';
     const trackSample = session.cues.slice(0, 5).map((c) => c.text || '').join('|');
-    const identity = `${session.mediaId || 'nomedia'}::${session.cues.length}::${trackSample}::${aiFingerprint}`;
+    const identity = `${session.mediaId || 'nomedia'}::${session.cues.length}::${trackSample}`;
     let hash = 5381;
     for (let i = 0; i < identity.length; i += 1) {
       hash = ((hash * 33) ^ identity.charCodeAt(i)) >>> 0;
     }
-    return `lasdoscasXSubtitleCache:${hash.toString(16)}:${lang}:${provider}`;
+    return `lasdoscasXSubtitleCache:${hash.toString(16)}:${lang}:${modeBucket}`;
+  }
+
+  function hasSessionAiTranslations(session) {
+    if (!session?.translationSources) return false;
+    for (const src of session.translationSources.values()) {
+      if (isAiTranslationSource(src)) return true;
+    }
+    return false;
+  }
+
+  function getXRetranslateBannerCopy() {
+    const lang = String(currentSettings.uiLang || 'en').toLowerCase().split('-')[0];
+    const dicts = {
+      zh: { text: '已切换 AI 服务商，重新翻译？', yes: '是', no: '否' },
+      es: { text: 'Proveedor de IA cambiado. ¿Retraducir?', yes: 'Sí', no: 'No' },
+      en: { text: 'AI provider changed. Retranslate?', yes: 'Yes', no: 'No' }
+    };
+    return dicts[lang] || dicts.en;
+  }
+
+  function updateXRetranslateBanner(session, show) {
+    if (!session?.wrapper) return;
+    if (typeof show === 'boolean') session.retranslatePromptOpen = show;
+    const wrapper = session.wrapper;
+    let banner = wrapper.querySelector('.lasdoscas-track-banner');
+    if (!session.retranslatePromptOpen) {
+      if (banner) {
+        banner.hidden = true;
+        banner.textContent = '';
+      }
+      wrapper.removeAttribute('data-track-banner-open');
+      return;
+    }
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.className = 'lasdoscas-track-banner';
+      banner.setAttribute('role', 'region');
+      wrapper.appendChild(banner);
+    }
+    const copy = getXRetranslateBannerCopy();
+    banner.hidden = false;
+    banner.textContent = '';
+    wrapper.setAttribute('data-track-banner-open', 'true');
+
+    const textEl = document.createElement('span');
+    textEl.className = 'lasdoscas-track-banner-text';
+    textEl.textContent = copy.text;
+    banner.appendChild(textEl);
+
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'lasdoscas-track-banner-actions';
+
+    const yesBtn = document.createElement('button');
+    yesBtn.type = 'button';
+    yesBtn.className = 'lasdoscas-track-banner-btn is-primary';
+    yesBtn.textContent = copy.yes;
+    yesBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      updateXRetranslateBanner(session, false);
+      const cacheKey = getXSubtitleCacheKey(session);
+      if (cacheKey) {
+        try { chrome.storage.local.remove(cacheKey); } catch { /* ignore */ }
+      }
+      cancelActiveAiSession();
+      session.sessionId = `x_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      session.translations.clear();
+      session.translationSources.clear();
+      session.inflightStandard.clear();
+      session.inflightAi.clear();
+      session.aiFailedAt.clear();
+      session.aiSessionState = currentSettings.aiEnabled ? 'standby' : 'off';
+      session.aiSessionOrigin = '';
+      updateWrapperAiState(session);
+      renderActiveCue(true);
+    });
+
+    const noBtn = document.createElement('button');
+    noBtn.type = 'button';
+    noBtn.className = 'lasdoscas-track-banner-btn is-secondary';
+    noBtn.textContent = copy.no;
+    noBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      updateXRetranslateBanner(session, false);
+      renderActiveCue(true);
+    });
+
+    actionsEl.append(yesBtn, noBtn);
+    banner.appendChild(actionsEl);
   }
 
   function loadXSubtitleCache(session) {
@@ -2066,15 +2153,21 @@
         });
       }
 
-      const translationConfigChanged =
+      if (activeSession && prevSettings.uiLang !== currentSettings.uiLang && activeSession.retranslatePromptOpen) {
+        updateXRetranslateBanner(activeSession, true);
+      }
+
+      const fullConfigChanged =
         prevSettings.lang !== currentSettings.lang ||
         prevSettings.aiEnabled !== currentSettings.aiEnabled ||
+        prevSettings.aiFallback !== currentSettings.aiFallback;
+      const aiProviderConfigChanged =
         prevSettings.aiProvider !== currentSettings.aiProvider ||
-        prevSettings.aiFallback !== currentSettings.aiFallback ||
         JSON.stringify(prevSettings.aiConnections || {}) !== JSON.stringify(currentSettings.aiConnections || {}) ||
         changedKeys.some((key) => /^x_.*ApiKey(?:BaseUrl)?$/.test(key));
 
-      if (activeSession && translationConfigChanged) {
+      if (activeSession && fullConfigChanged) {
+        updateXRetranslateBanner(activeSession, false);
         cancelActiveAiSession();
         activeSession.sessionId = `x_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         if (prevSettings.lang !== currentSettings.lang) {
@@ -2088,6 +2181,17 @@
         activeSession.aiSessionOrigin = '';
         updateWrapperAiState(activeSession);
         renderActiveCue(true);
+      } else if (activeSession && aiProviderConfigChanged && currentSettings.aiEnabled) {
+        cancelActiveAiSession();
+        activeSession.sessionId = `x_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        activeSession.inflightAi.clear();
+        activeSession.aiFailedAt.clear();
+        if (hasSessionAiTranslations(activeSession)) {
+          updateXRetranslateBanner(activeSession, true);
+        } else {
+          updateWrapperAiState(activeSession);
+          renderActiveCue(true);
+        }
       }
     });
 
