@@ -594,6 +594,193 @@
     return copied;
   }
 
+  const AI_POPOVER_I18N = Object.freeze({
+    zh: {
+      toggleLabel: 'AI 翻译',
+      on: 'ON',
+      off: 'OFF',
+      statusOff: '已关闭',
+      statusStandby: '待机中',
+      statusProcessing: '翻译中...',
+      statusEnhancedLive: '已生效 · 实时',
+      statusEnhancedCache: '已生效 · 缓存',
+      statusEnhanced: '已生效'
+    },
+    en: {
+      toggleLabel: 'AI Translation',
+      on: 'ON',
+      off: 'OFF',
+      statusOff: 'Off',
+      statusStandby: 'Standby',
+      statusProcessing: 'Translating...',
+      statusEnhancedLive: 'Active · Live',
+      statusEnhancedCache: 'Active · Cached',
+      statusEnhanced: 'Active'
+    },
+    es: {
+      toggleLabel: 'Traducción IA',
+      on: 'ON',
+      off: 'OFF',
+      statusOff: 'Desactivado',
+      statusStandby: 'En espera',
+      statusProcessing: 'Traduciendo...',
+      statusEnhancedLive: 'Activo · En vivo',
+      statusEnhancedCache: 'Activo · Caché',
+      statusEnhanced: 'Activo'
+    }
+  });
+
+  function getAiPopoverUiText(uiLang = 'en') {
+    const lang = String(uiLang || 'en').toLowerCase().split('-')[0];
+    return AI_POPOVER_I18N[lang] || AI_POPOVER_I18N.en;
+  }
+
+  function getAiStatusCompactText(state = 'standby', origin = '', uiLang = 'en') {
+    const ui = getAiPopoverUiText(uiLang);
+    if (state === 'off') return ui.statusOff;
+    if (state === 'processing') return ui.statusProcessing;
+    if (state === 'enhanced') {
+      if (origin === 'live') return ui.statusEnhancedLive;
+      if (origin === 'cache') return ui.statusEnhancedCache;
+      return ui.statusEnhanced;
+    }
+    return ui.statusStandby;
+  }
+
+  function syncAiStatusPopover(wrapper, options = {}) {
+    if (!wrapper) return;
+    const enabled = Boolean(options.enabled);
+    const displayState = enabled ? String(options.state || 'standby') : 'off';
+    const origin = displayState === 'enhanced' ? String(options.origin || '') : '';
+    const uiLang = options.uiLang || 'en';
+    const busy = Boolean(options.busy);
+    const ui = getAiPopoverUiText(uiLang);
+    const statusText = getAiStatusCompactText(displayState, origin, uiLang);
+
+    const indicator = wrapper.querySelector('.lasdoscas-ai-indicator');
+    if (indicator) {
+      indicator.setAttribute('aria-pressed', String(enabled));
+      indicator.setAttribute('aria-label', `${ui.toggleLabel}: ${statusText}`);
+    }
+
+    const popover = wrapper.querySelector('.lasdoscas-ai-popover');
+    if (!popover) return;
+    popover.setAttribute('data-ai-state', displayState);
+
+    const statusEl = popover.querySelector('.lasdoscas-ai-status-text');
+    if (statusEl) statusEl.textContent = statusText;
+
+    const labelEl = popover.querySelector('.lasdoscas-ai-toggle-label');
+    if (labelEl) labelEl.textContent = ui.toggleLabel;
+
+    const switchBtn = popover.querySelector('.lasdoscas-ai-switch-control');
+    if (switchBtn) {
+      switchBtn.setAttribute('aria-checked', String(enabled));
+      switchBtn.setAttribute('aria-label', ui.toggleLabel);
+      switchBtn.disabled = busy;
+      switchBtn.classList.toggle('is-on', enabled);
+    }
+
+    const stateEl = popover.querySelector('.lasdoscas-ai-switch-state');
+    if (stateEl) stateEl.textContent = enabled ? ui.on : ui.off;
+  }
+
+  function mountAiStatusPopover(wrapper, handlers = {}) {
+    if (!wrapper || wrapper.querySelector('.lasdoscas-ai-popover')) return null;
+    const indicator = wrapper.querySelector('.lasdoscas-ai-indicator');
+    if (!indicator) return null;
+
+    const popover = document.createElement('div');
+    popover.className = 'lasdoscas-ai-popover';
+    popover.setAttribute('role', 'dialog');
+    popover.setAttribute('data-open', 'false');
+    popover.setAttribute('data-ai-state', 'off');
+    popover.innerHTML = `
+      <div class="lasdoscas-ai-popover-status">
+        <span class="lasdoscas-ai-status-dot" aria-hidden="true"></span>
+        <span class="lasdoscas-ai-status-text"></span>
+      </div>
+      <div class="lasdoscas-ai-popover-row">
+        <span class="lasdoscas-ai-toggle-label"></span>
+        <button type="button" class="lasdoscas-ai-switch-control" role="switch" aria-checked="false">
+          <span class="lasdoscas-ai-switch-track" aria-hidden="true">
+            <span class="lasdoscas-ai-switch-thumb"></span>
+          </span>
+          <span class="lasdoscas-ai-switch-state">OFF</span>
+        </button>
+      </div>
+    `;
+
+    wrapper.appendChild(popover);
+    indicator.setAttribute('aria-haspopup', 'dialog');
+    indicator.setAttribute('aria-expanded', 'false');
+
+    const setPopoverOpen = (open) => {
+      const next = Boolean(open);
+      popover.setAttribute('data-open', next ? 'true' : 'false');
+      indicator.setAttribute('aria-expanded', next ? 'true' : 'false');
+      if (next) {
+        const exportWrap = wrapper.querySelector('.lasdoscas-export-wrap[data-export-open="true"]');
+        if (exportWrap) {
+          exportWrap.setAttribute('data-export-open', 'false');
+          const exportBtn = exportWrap.querySelector('.lasdoscas-export-button');
+          if (exportBtn) exportBtn.setAttribute('aria-expanded', 'false');
+        }
+      }
+    };
+
+    const stopBubble = (event) => event.stopPropagation();
+    indicator.addEventListener('pointerdown', stopBubble);
+    indicator.addEventListener('dblclick', stopBubble);
+    popover.addEventListener('pointerdown', stopBubble);
+    popover.addEventListener('click', stopBubble);
+    popover.addEventListener('dblclick', stopBubble);
+
+    indicator.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const isOpen = popover.getAttribute('data-open') === 'true';
+      setPopoverOpen(!isOpen);
+    });
+
+    const switchBtn = popover.querySelector('.lasdoscas-ai-switch-control');
+    switchBtn?.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (switchBtn.disabled) return;
+      if (typeof handlers.onToggleAi === 'function') {
+        handlers.onToggleAi();
+      }
+    });
+
+    const handleDocClick = (event) => {
+      if (!wrapper.isConnected) {
+        document.removeEventListener('click', handleDocClick, true);
+        document.removeEventListener('keydown', handleKeyDown, true);
+        return;
+      }
+      if (popover.getAttribute('data-open') !== 'true') return;
+      if (popover.contains(event.target) || indicator.contains(event.target)) return;
+      setPopoverOpen(false);
+    };
+
+    const handleKeyDown = (event) => {
+      if (!wrapper.isConnected) {
+        document.removeEventListener('click', handleDocClick, true);
+        document.removeEventListener('keydown', handleKeyDown, true);
+        return;
+      }
+      if (event.key === 'Escape' && popover.getAttribute('data-open') === 'true') {
+        setPopoverOpen(false);
+      }
+    };
+
+    document.addEventListener('click', handleDocClick, true);
+    document.addEventListener('keydown', handleKeyDown, true);
+
+    return { popover, setPopoverOpen };
+  }
+
   globalThis.LasDoscasShared = Object.freeze({
     AI_BATCH_PAYLOAD_PREFIX,
     SUPPORTED_TRANSLATION_LANG_PREFIXES,
@@ -617,6 +804,11 @@
     buildAiBatchPayload,
     parseAiBatchResponseByIndex,
     parseAiBatchResponseByText,
-    writeTextToClipboard
+    writeTextToClipboard,
+    AI_POPOVER_I18N,
+    getAiPopoverUiText,
+    getAiStatusCompactText,
+    syncAiStatusPopover,
+    mountAiStatusPopover
   });
 })();

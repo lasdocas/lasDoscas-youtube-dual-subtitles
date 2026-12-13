@@ -351,7 +351,7 @@ const defaultSettings = {
   fsSrcSize: '1.15', 
   srcColor: '#63e6be',
   srcNormalBold: false, 
-  srcFsBold: false,      
+  srcFsBold: true,      
   transSize: '0.75',
   fsTransSize: '1.15', 
   transColor: '#ffffff',
@@ -1042,9 +1042,9 @@ function bindFormInputsEvents() {
         if (f === 'fsBgStyle') {
           updateOpacityWrapper(el.value);
           if (el.value === 'none') {
-            changes.srcFsBold = false;
+            changes.srcFsBold = true;
             changes.transFsBold = true;
-            updateToggleBtnUI('srcFsBoldBtn', false);
+            updateToggleBtnUI('srcFsBoldBtn', true);
             updateToggleBtnUI('transFsBoldBtn', true);
           } 
           else if (el.value === 'fit' || el.value === 'fixed') {

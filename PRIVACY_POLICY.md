@@ -1,6 +1,6 @@
 # Privacy Policy for lasDoscas - Dual Subtitles for YouTube & X
 
-Last updated: 2026-12-12
+Last updated: 2026-12-14
 
 ## 1. Overview
 
@@ -10,10 +10,10 @@ lasDoscas provides synchronized bilingual subtitles on YouTube and X (`x.com` / 
 
 The extension uses Chrome's storage APIs to store:
 
-- Subtitle display, language, appearance, per-platform language learning tools, and other extension preferences, stored independently for YouTube and X (only UI language and light/dark theme are shared globally).
+- Subtitle display, language, appearance, per-platform subtitle extras, and other extension preferences, stored independently for YouTube and X (only UI language and light/dark theme are shared globally).
 - Independent YouTube and X AI provider, API base URL, model, JSON mode, enablement, fallback, and rate-limit settings.
 - Sanitized connection diagnostics (such as an HTTP status and provider error message), retained for the browser session when session storage is available.
-- Source captions and translation results cached locally in browser storage (`chrome.storage.local`, for both YouTube and X) and in browser session storage (for background translation caching across Manifest V3 service worker restarts), keyed by video, caption track, language, and translation provider to reduce repeated requests.
+- Source captions and translation results cached locally in browser storage (`chrome.storage.local`, for both YouTube and X) and in browser session storage (for background translation caching across Manifest V3 service worker restarts), keyed by video, caption track, language, and translation mode (standard vs. AI) to reduce repeated requests.
 - User-provided AI API keys, stored independently per platform (YouTube and X) and per provider.
 
 AI API keys are stored in browser session storage by default. A key is stored persistently in local browser storage only when the user enables the “Remember key” option for that provider on that platform. Users can remove a selected provider's key through the extension settings.

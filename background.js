@@ -14,7 +14,7 @@ const AI_PROVIDER_CONFIG = LasDoscasAI.providers;
 const AI_PROVIDER_STORAGE_KEY = 'aiProvider';
 const AI_BATCH_PAYLOAD_PREFIX = 'LASDOSCAS_BATCH_V2\n';
 const AI_SUBTITLE_MIN_BATCH_CUES = 2;
-const AI_SUBTITLE_FORCE_BATCH_CUES = 24;
+const AI_SUBTITLE_FORCE_BATCH_CUES = 12;
 const AI_SUBTITLE_MIN_BATCH_TEXT_WEIGHT = 240;
 const OPENAI_COMPATIBLE_TRANSLATION_TIMEOUT_MS = 30000;
 const PROVIDER_MIN_REQUEST_INTERVAL_MS = 4000;
@@ -338,29 +338,69 @@ function isSubtitleAiBatchLargeEnough(batch, allowShortBatch = false) {
       getAiBatchTextWeight(batch.items) >= AI_SUBTITLE_MIN_BATCH_TEXT_WEIGHT);
 }
 
-function buildTranslationPrompt(text, sourceLang, targetLang) {
+const TARGET_LANG_PROMPT_NAMES = Object.freeze({
+  'zh-cn': 'Simplified Chinese (zh-CN)',
+  'zh-tw': 'Traditional Chinese (zh-TW)',
+  'en': 'English (en)',
+  'es': 'Spanish (es)',
+  'ja': 'Japanese (ja)',
+  'ko': 'Korean (ko)',
+  'fr': 'French (fr)',
+  'fr-ca': 'Canadian French (fr-CA)',
+  'de': 'German (de)',
+  'pt': 'Portuguese (pt)',
+  'ru': 'Russian (ru)',
+  'it': 'Italian (it)',
+  'ar': 'Arabic (ar)',
+  'hi': 'Hindi (hi)',
+  'th': 'Thai (th)',
+  'vi': 'Vietnamese (vi)',
+  'id': 'Indonesian (id)',
+  'tr': 'Turkish (tr)',
+  'pl': 'Polish (pl)',
+  'nl': 'Dutch (nl)',
+  'uk': 'Ukrainian (uk)'
+});
+
+function formatTargetLangForPrompt(targetLang) {
+  const raw = String(targetLang || 'zh-CN').trim();
+  const key = raw.toLowerCase();
+  return TARGET_LANG_PROMPT_NAMES[key] || raw;
+}
+
+function buildTranslationMessages(text, sourceLang, targetLang) {
   const batch = parseAiBatchPayload(text);
+  const targetLabel = formatTargetLangForPrompt(targetLang);
   if (batch) {
-    return [
-      `Translate the subtitle items from ${sourceLang || 'their detected language'} to ${targetLang}.`,
-      'Use natural subtitle language and preserve meaning, names, numbers, tone, and punctuation.',
-      'Use the context only to resolve pronouns, terminology, idioms, and spoken-language transcription errors. Do not translate or return the context.',
-      'Return exactly one JSON object in the compact form {"i":[[id,"translation"],...]}.',
-      'Return every input id exactly once and in the original order. Do not merge, split, omit, renumber, explain, or use Markdown.',
-      `Context: ${JSON.stringify(batch.context)}`,
-      `Items: ${JSON.stringify(batch.items)}`
-    ].join('\n');
+    return {
+      system: [
+        `You are a professional subtitle translator. Translate each subtitle item from ${sourceLang || 'the detected source language'} into ${targetLabel}.`,
+        'Use natural, concise subtitle phrasing and preserve meaning, tone, names, numbers, punctuation, and brand or code identifiers.',
+        'Each item is a timed subtitle segment and may be a sentence fragment. Read Context and adjacent Items together to resolve pronouns, idioms, domain terms, and speech-recognition errors, but keep each translation strictly aligned to its own id; never merge, split, omit, renumber, or move meaning across ids.',
+        'Keep non-speech tags such as [Music] or [Applause] brief and natural. Do not translate or return Context.',
+        'Return only one compact JSON object in the exact form {"i":[[id,"translation"],...]} with every input id once in the original order, no explanations, and no Markdown.'
+      ].join('\n'),
+      user: [
+        `Context: ${JSON.stringify(batch.context)}`,
+        `Items: ${JSON.stringify(batch.items)}`
+      ].join('\n')
+    };
   }
 
-  return [
-    `Translate the subtitle text from ${sourceLang || 'its detected language'} to ${targetLang}.`,
-    'Use natural subtitle language, preserve meaning, names, numbers, tone, and punctuation.',
-    'Infer domain-specific and idiomatic meanings from the full sentence; do not translate an ambiguous word literally when its surrounding actions make the intended context clear.',
-    'The input may be imperfect spoken-language transcription. Preserve the intended meaning without explaining or correcting the source text.',
-    'Return only the translation. Do not explain, summarize, add labels, or use Markdown.',
-    '',
-    text
-  ].filter(Boolean).join('\n');
+  return {
+    system: [
+      `You are a professional subtitle translator. Translate the subtitle text from ${sourceLang || 'the detected source language'} into ${targetLabel}.`,
+      'Use natural, concise subtitle phrasing and preserve meaning, tone, names, numbers, punctuation, and brand or code identifiers.',
+      'Infer domain-specific and idiomatic meanings from the full sentence rather than translating literally. The input may contain speech-recognition errors; preserve the intended meaning without explaining or correcting the source.',
+      'Return only the translation with no explanations, labels, or Markdown.'
+    ].join('\n'),
+    user: text
+  };
+}
+
+function buildTranslationPrompt(text, sourceLang, targetLang) {
+  const parts = buildTranslationMessages(text, sourceLang, targetLang);
+  return `${parts.system}\n\n${parts.user}`;
 }
 
 function logAiUsage(provider, text, data, requestContext = {}) {
@@ -421,12 +461,22 @@ async function translateWithOpenAICompatible(
         headers['X-Title'] = 'lasDoscas';
       }
       const isBatch = Boolean(parseAiBatchPayload(text));
+      const promptParts = buildTranslationMessages(text, sourceLang, targetLang);
       const requestBody = {
         model: config.model,
-        messages: [{ role: 'user', content: buildTranslationPrompt(text, sourceLang, targetLang) }],
+        ...(config.protocol === 'anthropic'
+          ? {
+              system: promptParts.system,
+              messages: [{ role: 'user', content: promptParts.user }]
+            }
+          : {
+              messages: [
+                { role: 'system', content: promptParts.system },
+                { role: 'user', content: promptParts.user }
+              ]
+            }),
         temperature: 0.2,
-        // The serialized-size guard keeps roughly 50-cue batches bounded. Leave enough output room for
-        // the compact id mapping without allowing unbounded provider responses.
+        // Keep ~24-cue batches bounded with ample output room for compact JSON id mapping.
         max_tokens: isBatch ? 4096 : 2048
       };
       if (provider === 'bilibiliindextranslate') {
@@ -512,7 +562,7 @@ async function translateWithGemini(
   await assertAiPermission(connection);
 
   const batch = parseAiBatchPayload(text);
-  const prompt = buildTranslationPrompt(text, sourceLang, targetLang);
+  const promptParts = buildTranslationMessages(text, sourceLang, targetLang);
 
   const requestTask = async (model) => {
     assertAiRequestActive(requestContext);
@@ -533,7 +583,8 @@ async function translateWithGemini(
           signal: controller.signal,
           redirect: 'error',
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
+            systemInstruction: { parts: [{ text: promptParts.system }] },
+            contents: [{ role: 'user', parts: [{ text: promptParts.user }] }],
             generationConfig: {
               temperature: 0.2,
               maxOutputTokens: batch ? 4096 : 2048,

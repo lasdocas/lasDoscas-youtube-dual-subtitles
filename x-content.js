@@ -8,10 +8,10 @@
   const X_SUBTITLE_CACHE_MAX_CUES = 1500;
   const X_SUBTITLE_CACHE_SAVE_DEBOUNCE_MS = 1000;
   const AI_BATCH_PAYLOAD_PREFIX = 'LASDOSCAS_BATCH_V2\n';
-  const AI_TRANSLATION_BATCH_CUE_LIMIT = 36;
+  const AI_TRANSLATION_BATCH_CUE_LIMIT = 24;
   const AI_TRANSLATION_VISIBLE_BATCH_CUE_LIMIT = 4;
   const AI_TRANSLATION_CONTEXT_CUE_LIMIT = 3;
-  const AI_TRANSLATION_MAX_CHARS = 4200;
+  const AI_TRANSLATION_MAX_CHARS = 2400;
   const AI_TRANSLATION_RETRY_COOLDOWN_MS = 30 * 1000;
   const STANDARD_TRANSLATION_LOOKAHEAD = 8;
   const RENDER_INTERVAL_MS = 50;
@@ -71,7 +71,7 @@
     fsSrcSize: '1.15',
     srcColor: '#63e6be',
     srcNormalBold: false,
-    srcFsBold: false,
+    srcFsBold: true,
     transSize: '0.75',
     fsTransSize: '1.15',
     transColor: '#ffffff',
@@ -1067,8 +1067,9 @@
           const allowedSet = new Set(getSessionExportAllowedAiProviders(session));
           if ((existingSrc === targetProvider || allowedSet.has(existingSrc)) && session.translations?.get?.(text)) continue;
           if (firstIdx < 0) firstIdx = i;
+          if (batchTexts.length > 0 && buildAiBatchPayload([...batchTexts, text], []).length > AI_TRANSLATION_MAX_CHARS) break;
           batchTexts.push(text);
-          if (batchTexts.length >= 12) break;
+          if (batchTexts.length >= AI_TRANSLATION_BATCH_CUE_LIMIT) break;
         }
         if (!batchTexts.length) break;
 
@@ -1465,7 +1466,8 @@
     if (!wrapper) return;
     const displayState = currentSettings.aiEnabled ? (session.aiSessionState || 'standby') : 'off';
     wrapper.setAttribute('data-ai-state', displayState);
-    const title = getAiIndicatorTitle(displayState, session.aiSessionOrigin);
+    const origin = displayState === 'enhanced' ? (session.aiSessionOrigin || '') : '';
+    const title = getAiIndicatorTitle(displayState, origin);
     const btn = wrapper.querySelector('.lasdoscas-ai-indicator');
     const tooltip = wrapper.querySelector('.lasdoscas-ai-tooltip');
     if (btn) {
@@ -1473,6 +1475,12 @@
       btn.setAttribute('aria-label', title);
     }
     if (tooltip) tooltip.textContent = title;
+    globalThis.LasDoscasShared?.syncAiStatusPopover?.(wrapper, {
+      enabled: Boolean(currentSettings.aiEnabled),
+      state: displayState,
+      origin,
+      uiLang: currentSettings.uiLang
+    });
   }
 
   function updateCopyButtonState(wrapper) {
@@ -1552,15 +1560,14 @@
       wrapper.addEventListener('click', (e) => e.stopPropagation());
       wrapper.addEventListener('pointerdown', (e) => e.stopPropagation());
 
-      const aiBtn = wrapper.querySelector('.lasdoscas-ai-indicator');
-      aiBtn?.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!checkContext()) return;
-        const next = !currentSettings.aiEnabled;
-        currentSettings.aiEnabled = next;
-        saveXPlatformSettings({ aiEnabled: next });
-        updateWrapperAiState(session);
+      globalThis.LasDoscasShared?.mountAiStatusPopover?.(wrapper, {
+        onToggleAi: () => {
+          if (!checkContext()) return;
+          const next = !currentSettings.aiEnabled;
+          currentSettings.aiEnabled = next;
+          saveXPlatformSettings({ aiEnabled: next });
+          updateWrapperAiState(session);
+        }
       });
 
       const copyBtn = wrapper.querySelector('.lasdoscas-copy-button');

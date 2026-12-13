@@ -198,12 +198,12 @@ const PRELOAD_BATCH_DELAY_MS = 80;
 const STANDARD_TRANSLATION_BATCH_SIZE = 16;
 // Keep roughly 50 nearby cues in one request while the serialized-size guard
 // below caps unusually long subtitles.
-const AI_TRANSLATION_BATCH_CUE_LIMIT = 48;
+const AI_TRANSLATION_BATCH_CUE_LIMIT = 24;
 const AI_TRANSLATION_VISIBLE_BATCH_CUE_LIMIT = 4;
 const AI_TRANSLATION_MIN_BATCH_CUES = 2;
-const AI_TRANSLATION_FORCE_BATCH_CUES = 24;
+const AI_TRANSLATION_FORCE_BATCH_CUES = 12;
 const AI_TRANSLATION_MIN_BATCH_TEXT_WEIGHT = 240;
-const AI_TRANSLATION_MAX_CHARS = 4500;
+const AI_TRANSLATION_MAX_CHARS = 2400;
 const AI_TRANSLATION_CONTEXT_CUE_LIMIT = 3;
 const AI_TRANSLATION_LOOKAHEAD_SECONDS = 75;
 const AI_BATCH_RETRY_CUE_LIMIT = 8;
@@ -886,6 +886,8 @@ function getAiIndicatorTitle(state, origin) {
   if (state === 'enhanced') return dictionary[origin] || dictionary.enhanced;
   return dictionary[state] || dictionary.standby;
 }
+let aiToggleWriteInFlight = false;
+
 function setWrapperAiDisplayState(wrapper, state) {
   if (!wrapper) return;
   const displayState = currentSettings.aiEnabled ? (state || 'standby') : 'off';
@@ -900,6 +902,13 @@ function setWrapperAiDisplayState(wrapper, state) {
   indicator.setAttribute('aria-label', statusText);
   const tooltip = indicator.querySelector('.lasdoscas-ai-tooltip');
   if (tooltip) tooltip.textContent = statusText;
+  globalThis.LasDoscasShared?.syncAiStatusPopover?.(wrapper, {
+    enabled: Boolean(currentSettings.aiEnabled),
+    state: displayState,
+    origin,
+    uiLang: currentSettings.uiLang,
+    busy: aiToggleWriteInFlight
+  });
 }
 function setAiIndicatorSessionState(state, origin = '') {
   aiIndicatorSessionState = getNextAiIndicatorSessionState(aiIndicatorSessionState, state);
@@ -1052,7 +1061,7 @@ let currentSettings = {
   fsSrcSize: '1.15', 
   srcColor: '#63e6be',
   srcNormalBold: false,
-  srcFsBold: false,
+  srcFsBold: true,
   transSize: '0.75',
   fsTransSize: '1.15',
   transColor: '#ffffff',
@@ -1540,25 +1549,25 @@ function bindAiToggleButton(wrapper) {
   const button = wrapper.querySelector('.lasdoscas-ai-indicator');
   if (!button) return;
 
-  button.addEventListener('pointerdown', (event) => event.stopPropagation());
-  button.addEventListener('dblclick', (event) => event.stopPropagation());
-  button.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (button.disabled) return;
-
-    const previousValue = currentSettings.aiEnabled;
-    const nextValue = !previousValue;
-    currentSettings.aiEnabled = nextValue;
-    button.disabled = true;
-    setWrapperAiDisplayState(wrapper, nextValue ? 'standby' : 'off');
-    chrome.storage.local.set({ aiEnabled: nextValue }, () => {
-      button.disabled = false;
-      if (!chrome.runtime.lastError) return;
-      currentSettings.aiEnabled = previousValue;
-      setWrapperAiDisplayState(wrapper, previousValue ? aiIndicatorSessionState : 'off');
-      console.warn('lasDoscas: 无法更新 AI 增强开关。', chrome.runtime.lastError);
-    });
+  globalThis.LasDoscasShared?.mountAiStatusPopover?.(wrapper, {
+    onToggleAi: () => {
+      if (aiToggleWriteInFlight) return;
+      const previousValue = currentSettings.aiEnabled;
+      const nextValue = !previousValue;
+      currentSettings.aiEnabled = nextValue;
+      aiToggleWriteInFlight = true;
+      setWrapperAiDisplayState(wrapper, nextValue ? 'standby' : 'off');
+      chrome.storage.local.set({ aiEnabled: nextValue }, () => {
+        aiToggleWriteInFlight = false;
+        if (!chrome.runtime.lastError) {
+          setWrapperAiDisplayState(wrapper, nextValue ? aiIndicatorSessionState : 'off');
+          return;
+        }
+        currentSettings.aiEnabled = previousValue;
+        setWrapperAiDisplayState(wrapper, previousValue ? aiIndicatorSessionState : 'off');
+        console.warn('lasDoscas: 无法更新 AI 增强开关。', chrome.runtime.lastError);
+      });
+    }
   });
 }
 

@@ -63,7 +63,7 @@ lasDoscas 是一款免费、开源、轻量的 YouTube 与 X（Twitter）双语�
 2. Bilibili - Index-Translate 默认使用官方免 Key 免费公开 API。其他服务商需填写对应平台的 API Key。模型 ID 和 Base URL 直接显示并预填默认值；需要其他型号时点击“查询模型 ID”查看官方文档；Base URL 旁的“查询 Base URL”可打开官方接入说明。自定义接口需向接口提供方查询地址。字段旁的 i 气泡提供说明和 1–2 个 ID 示例。Claude 使用原生 Messages API。
 3. 点击“测试连接”验证两条示例字幕的 ID 映射，再点击“应用设置”保存配置并启用 AI。点击“应用设置”右侧的“停止使用”可停止 AI 翻译，保留面板与配置供继续编辑。测试不会开启 AI。编辑或测试草稿不会更换正在使用的模型；测试本身可能产生少量费用。
 4. 需要 Key 的服务商默认只在当前浏览器会话保存 Key。勾选“在此设备记住 Key”才会持久保存，偏好按平台及服务商分别记录。Key 不会发送给 YouTube 或 X。为遵循最小权限原则，所有 AI 服务商接口域名均在点击“测试连接”或“应用设置”时按需动态申请站点权限；修改接口地址后需重新输入 Key。
-5. 建议保留“AI 不可用时使用标准翻译”。字幕左侧的 AI 按钮可随时开关增强并显示处理或缓存状态。
+5. 建议保留“AI 不可用时使用标准翻译”。点击字幕左侧的 AI 状态图标（灰/黄/红/绿对应不同工作状态）可打开精简两行弹窗，查看当前工作状态并随时切换 AI 翻译开关（ON/OFF）。
 
 如果 Index-Translate 直连返回 HTTP 412，可在官方仓库目录运行 `python inference/llm/call_api.py --serve`。在扩展中将 Base URL 改为 `http://127.0.0.1:8080/v1`，保留模型 ID，API Key 留空，然后测试并应用设置。[官方本地代理说明](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fbilibili%2FIndex-Translate%2Fblob%2Fmain%2Fdocs%2Fimmersive_translate_zh.md)
 
@@ -149,7 +149,7 @@ lasDoscas is a free, open-source, lightweight dual-subtitle extension for YouTub
 2. Bilibili - Index-Translate uses the official free public API without a key. Enter an API key for other providers. Model ID and Base URL are visible and prefilled. Use Find model IDs for model documentation and Find Base URL for official endpoint instructions. Ask custom endpoint providers for their URLs; the i tooltips explain fields and show one or two example IDs. Claude uses its native Messages API.
 3. **Test connection** validates two sample subtitle IDs; **Apply settings** saves the profile and enables AI. **Stop using**, to the right of Apply settings, stops AI translation and keeps the panel and configuration editable. Testing does not enable AI. Editing or testing a draft does not change the applied model. The connection test may incur a small charge.
 4. Keys for providers that require them stay in browser session storage unless **Remember key on this device** is enabled for that provider and platform. Keys are stored independently for YouTube and X and are never sent to YouTube or X. To minimize install-time permissions, AI provider origins are requested on demand only when you test or apply that endpoint; editing an endpoint requires entering its key again.
-5. Keep **Use standard translation if AI is unavailable** enabled. The subtitle AI button toggles enhancement and reports processing/cache states.
+5. Keep **Use standard translation if AI is unavailable** enabled. Click the AI status icon on the left of the subtitle bar (gray/yellow/red/green by state) to open a compact two-row popover showing the current AI status and an ON/OFF toggle.
 
 If Index-Translate returns HTTP 412, run `python inference/llm/call_api.py --serve` from the official repository. Set the extension's Base URL to `http://127.0.0.1:8080/v1`, keep the model ID, leave the API key blank, then test and apply the settings. [Official local proxy guide](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fbilibili%2FIndex-Translate%2Fblob%2Fmain%2Fdocs%2Fimmersive_translate.md)
 
@@ -235,7 +235,7 @@ lasDoscas es una extensión gratuita, de código abierto y ligera de subtítulos
 2. Bilibili - Index-Translate usa la API pública oficial gratuita sin clave. Para otros servicios, introduce la clave API correspondiente. El ID y Base URL se muestran directamente con valores predeterminados. Consulta los ID y la URL de la API en los enlaces oficiales; para una API personalizada, pide la dirección a su proveedor; los botones i ofrecen ayuda y ejemplos. Claude utiliza su API Messages nativa.
 3. **Probar conexión** valida dos subtítulos de ejemplo y puede generar un pequeño cargo. **Aplicar ajustes** guarda el perfil y activa la IA. **Dejar de usar**, a la derecha de Aplicar ajustes, detiene la traducción y mantiene el panel y la configuración editables. La prueba no activa la IA. Editar o probar un borrador no cambia el modelo aplicado.
 4. La clave solo se conserva durante la sesión, salvo que actives su almacenamiento persistente para ese proveedor y plataforma. Las claves de YouTube y X se almacenan por separado y nunca se envían a YouTube ni a X. Para minimizar los permisos al instalar, el acceso a los dominios de proveedores de IA se solicita bajo demanda al probar o aplicar el perfil; cambiar la dirección requiere volver a introducir su clave.
-5. Mantén activada la traducción estándar de respaldo. El botón de IA del subtítulo permite activar/desactivar la mejora.
+5. Mantén activada la traducción estándar de respaldo. Pulsa el icono de estado de IA a la izquierda de la barra de subtítulos (gris/amarillo/rojo/verde según el estado) para abrir un panel compacto con el estado actual y el interruptor ON/OFF.
 
 Si Index-Translate devuelve HTTP 412, ejecuta `python inference/llm/call_api.py --serve` desde el repositorio oficial. Configura `http://127.0.0.1:8080/v1` como Base URL, conserva el ID del modelo, deja la clave vacía y después prueba y aplica los ajustes. [Guía oficial del proxy local](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fbilibili%2FIndex-Translate%2Fblob%2Fmain%2Fdocs%2Fimmersive_translate.md)
 

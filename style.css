@@ -277,10 +277,10 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
 }
 
 .lasdoscas-ai-tooltip {
+  display: none !important;
   position: absolute !important;
   bottom: calc(100% + 8px) !important;
   left: 0 !important;
-  display: block !important;
   box-sizing: border-box !important;
   width: max-content !important;
   max-width: min(320px, calc(100vw - 32px)) !important;
@@ -305,9 +305,157 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
 
 .lasdoscas-ai-indicator:hover .lasdoscas-ai-tooltip,
 .lasdoscas-ai-indicator:focus-visible .lasdoscas-ai-tooltip {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+.lasdoscas-ai-popover {
+  position: absolute !important;
+  bottom: calc(100% + 8px) !important;
+  left: 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+  min-width: 176px !important;
+  width: max-content !important;
+  max-width: min(260px, calc(100vw - 24px)) !important;
+  box-sizing: border-box !important;
+  padding: 9px 11px !important;
+  border-radius: 8px !important;
+  border: none !important;
+  background: rgba(20, 20, 20, 0.96) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52) !important;
+  color: #f4f4f5 !important;
+  font-family: 'Segoe UI', Arial, sans-serif !important;
+  font-size: 12px !important;
+  line-height: 1.35 !important;
+  text-shadow: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transform: translateY(4px) !important;
+  transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease !important;
+  z-index: 2147483647 !important;
+}
+
+.lasdoscas-ai-popover[data-open="true"] {
   opacity: 1 !important;
   visibility: visible !important;
+  pointer-events: auto !important;
   transform: translateY(0) !important;
+}
+
+.lasdoscas-ai-popover-status {
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  color: #e4e4e7 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  white-space: nowrap !important;
+}
+
+.lasdoscas-ai-status-dot {
+  width: 8px !important;
+  height: 8px !important;
+  flex: 0 0 8px !important;
+  border-radius: 999px !important;
+  background: #94a3b8 !important;
+}
+
+.lasdoscas-ai-popover[data-ai-state="off"] .lasdoscas-ai-status-dot {
+  background: #94a3b8 !important;
+}
+
+.lasdoscas-ai-popover[data-ai-state="standby"] .lasdoscas-ai-status-dot {
+  background: #fbbf24 !important;
+}
+
+.lasdoscas-ai-popover[data-ai-state="processing"] .lasdoscas-ai-status-dot {
+  background: #f87171 !important;
+}
+
+.lasdoscas-ai-popover[data-ai-state="enhanced"] .lasdoscas-ai-status-dot {
+  background: #63e6be !important;
+}
+
+.lasdoscas-ai-popover-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding-top: 7px !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+  white-space: nowrap !important;
+}
+
+.lasdoscas-ai-toggle-label {
+  color: #f4f4f5 !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+}
+
+.lasdoscas-ai-switch-control {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: #a1a1aa !important;
+  font-family: 'Segoe UI', Arial, sans-serif !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em !important;
+  cursor: pointer !important;
+}
+
+.lasdoscas-ai-switch-control:disabled {
+  opacity: 0.65 !important;
+  cursor: wait !important;
+}
+
+.lasdoscas-ai-switch-track {
+  position: relative !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  width: 32px !important;
+  height: 18px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.22) !important;
+  transition: background 140ms ease !important;
+}
+
+.lasdoscas-ai-switch-thumb {
+  position: absolute !important;
+  top: 2px !important;
+  left: 2px !important;
+  width: 14px !important;
+  height: 14px !important;
+  border-radius: 999px !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+  transition: transform 140ms ease !important;
+}
+
+.lasdoscas-ai-switch-control.is-on .lasdoscas-ai-switch-track {
+  background: #176b57 !important;
+}
+
+.lasdoscas-ai-switch-control.is-on .lasdoscas-ai-switch-thumb {
+  transform: translateX(14px) !important;
+}
+
+.lasdoscas-ai-switch-control.is-on .lasdoscas-ai-switch-state {
+  color: #63e6be !important;
+}
+
+.lasdoscas-ai-switch-state {
+  min-width: 24px !important;
+  text-align: left !important;
 }
 
 .lasdoscas-copy-button {
@@ -817,7 +965,7 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   box-sizing: border-box !important;
   padding: 8px 10px !important;
   border-radius: 8px !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border: none !important;
   background: rgba(20, 20, 20, 0.96) !important;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52) !important;
   opacity: 0 !important;
