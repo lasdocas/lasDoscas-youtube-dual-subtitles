@@ -260,6 +260,171 @@ const manualTrackSeenVideos = new Set();
 let activeTrackBannerState = null;
 let autoTranslateRecommendedTrack = null;
 let lastLoadedSubtitleSnapshot = { videoId: '', entries: [] };
+let fullTrackAiRunId = 0;
+let isFullTrackAiRunning = false;
+let activeFullTrackAiSessionId = '';
+let exportAllowedAiProviders = null;
+
+function collectTrackAiProviders(fallbackProvider = '') {
+  const found = new Set();
+  for (const src of translationSources.values()) {
+    const normalized = String(src || '').trim().toLowerCase();
+    if (normalized && isAiTranslationSource(normalized)) found.add(normalized);
+  }
+  if (!found.size && fallbackProvider) {
+    found.add(String(fallbackProvider).trim().toLowerCase());
+  }
+  return Array.from(found);
+}
+
+function getExportAllowedAiProviders() {
+  if (Array.isArray(exportAllowedAiProviders) && exportAllowedAiProviders.length) {
+    return exportAllowedAiProviders;
+  }
+  const current = String(currentSettings.aiProvider || 'gemini').trim().toLowerCase();
+  return current ? [current] : [];
+}
+
+function refreshExportMenuIfOpen() {
+  const wrapper = document.querySelector('.custom-subtitle-wrapper');
+  if (wrapper && typeof wrapper.__lasDoscasRefreshExportMenu === 'function') {
+    wrapper.__lasDoscasRefreshExportMenu();
+  }
+}
+
+function stopFullTrackAiTranslation() {
+  fullTrackAiRunId += 1;
+  const oldSessionId = activeFullTrackAiSessionId;
+  activeFullTrackAiSessionId = '';
+  if (oldSessionId) {
+    try {
+      chrome.runtime.sendMessage({ action: 'cancel_ai_requests', aiSessionId: oldSessionId }, () => {
+        void chrome.runtime.lastError;
+      });
+    } catch { /* ignore */ }
+  }
+  if (isFullTrackAiRunning) {
+    isFullTrackAiRunning = false;
+    refreshExportMenuIfOpen();
+  }
+}
+
+async function startFullTrackAiTranslation() {
+  if (isFullTrackAiRunning) {
+    stopFullTrackAiTranslation();
+    return;
+  }
+  if (isOrphaned || !currentSettings.enabled || !currentSettings.aiEnabled || !Array.isArray(preloadedSentencesList) || !preloadedSentencesList.length) {
+    return;
+  }
+  const runId = ++fullTrackAiRunId;
+  const generation = trackLoadGeneration;
+  const targetProvider = String(currentSettings.aiProvider || 'gemini').toLowerCase();
+  const fullTrackSessionId = `fulltrack-${Date.now()}-${runId}`;
+  activeFullTrackAiSessionId = fullTrackSessionId;
+  isFullTrackAiRunning = true;
+  refreshExportMenuIfOpen();
+
+  let consecutiveFailures = 0;
+  const cueAttempts = new Map();
+  try {
+    while (
+      runId === fullTrackAiRunId &&
+      generation === trackLoadGeneration &&
+      !isOrphaned &&
+      currentSettings.enabled &&
+      currentSettings.aiEnabled &&
+      String(currentSettings.aiProvider || 'gemini').toLowerCase() === targetProvider
+    ) {
+      const pendingTexts = [];
+      const seen = new Set();
+      let firstCueIdx = -1;
+      for (let i = 0; i < preloadedSentencesList.length; i += 1) {
+        const text = String(preloadedSentencesList[i]?.text || '').trim();
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        if ((cueAttempts.get(text) || 0) >= 2) continue;
+        const existingSrc = String(translationSources.get(text) || '').toLowerCase();
+        const allowedSet = new Set(getExportAllowedAiProviders());
+        if ((existingSrc === targetProvider || allowedSet.has(existingSrc)) && preloadedTranslations.get(text)) continue;
+        if (firstCueIdx < 0) firstCueIdx = i;
+        const candidate = [...pendingTexts, text];
+        const contextTexts = firstCueIdx > 0
+          ? Array.from(new Set(
+              preloadedSentencesList
+                .slice(Math.max(0, firstCueIdx - AI_TRANSLATION_CONTEXT_CUE_LIMIT), firstCueIdx)
+                .map((cue) => cue.text)
+                .filter(Boolean)
+            ))
+          : [];
+        if (
+          pendingTexts.length > 0 &&
+          (candidate.length > AI_TRANSLATION_BATCH_CUE_LIMIT ||
+            buildAiBatchPayload(candidate, contextTexts).length > AI_TRANSLATION_MAX_CHARS)
+        ) {
+          break;
+        }
+        pendingTexts.push(text);
+        if (pendingTexts.length >= AI_TRANSLATION_BATCH_CUE_LIMIT) break;
+      }
+
+      if (!pendingTexts.length) break;
+
+      const contextTexts = firstCueIdx > 0
+        ? Array.from(new Set(
+            preloadedSentencesList
+              .slice(Math.max(0, firstCueIdx - AI_TRANSLATION_CONTEXT_CUE_LIMIT), firstCueIdx)
+              .map((cue) => cue.text)
+              .filter(Boolean)
+          ))
+        : [];
+
+      const result = await requestAiTranslation(
+        buildAiBatchPayload(pendingTexts, contextTexts),
+        currentSettings.lang,
+        'prefetch',
+        true,
+        { bypassPlaybackGuard: true, aiSessionId: fullTrackSessionId, provider: targetProvider }
+      ).catch((error) => ({ text: '', source: '', error: error?.message || 'request_failed' }));
+
+      if (runId !== fullTrackAiRunId || generation !== trackLoadGeneration) break;
+
+      if (!result?.text || !isAiTranslationSource(result.source)) {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 3) break;
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+
+      const translations = parseAiBatchResponse(result.text, pendingTexts);
+      let appliedCount = 0;
+      pendingTexts.forEach((sourceText, index) => {
+        const translated = translations.get(index);
+        if (translated && !isSuspiciouslyOversizedTranslation(sourceText, translated)) {
+          if (applyAiTranslation(sourceText, { text: translated, source: result.source, cached: false }, generation)) {
+            appliedCount += 1;
+            return;
+          }
+        }
+        cueAttempts.set(sourceText, (cueAttempts.get(sourceText) || 0) + 1);
+      });
+
+      if (appliedCount > 0) {
+        consecutiveFailures = 0;
+        refreshExportMenuIfOpen();
+      } else {
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= 3) break;
+      }
+    }
+  } finally {
+    if (runId === fullTrackAiRunId) {
+      activeFullTrackAiSessionId = '';
+      isFullTrackAiRunning = false;
+      refreshExportMenuIfOpen();
+    }
+  }
+}
 
 function getTrackBannerTextMap() {
   const language = String(currentSettings.uiLang || 'en').toLowerCase().split('-')[0];
@@ -491,6 +656,7 @@ function updateTrackBanner(wrapper = document.querySelector('.custom-subtitle-wr
       event.preventDefault();
       event.stopPropagation();
       activeTrackBannerState = null;
+      exportAllowedAiProviders = null;
       updateTrackBanner(wrapper);
       const cacheKey = getSubtitleCacheKey();
       if (cacheKey) {
@@ -508,6 +674,7 @@ function updateTrackBanner(wrapper = document.querySelector('.custom-subtitle-wr
       resetAiTranslationScheduling();
       aiTranslationStates.clear();
       setWrapperAiDisplayState(wrapper, currentSettings.aiEnabled ? 'standby' : 'off');
+      refreshExportMenuIfOpen();
       beginTrackLoad('retranslate with new AI provider');
     });
 
@@ -519,7 +686,13 @@ function updateTrackBanner(wrapper = document.querySelector('.custom-subtitle-wr
       event.preventDefault();
       event.stopPropagation();
       activeTrackBannerState = null;
+      const nextProvider = String(currentSettings.aiProvider || 'gemini').trim().toLowerCase();
+      const keptProviders = Array.isArray(exportAllowedAiProviders) && exportAllowedAiProviders.length
+        ? exportAllowedAiProviders
+        : collectTrackAiProviders(nextProvider);
+      exportAllowedAiProviders = Array.from(new Set([...keptProviders, nextProvider].filter(Boolean)));
       updateTrackBanner(wrapper);
+      refreshExportMenuIfOpen();
       if (canRunAiPlayback()) {
         if (trackMode === TRACK_MODE.FILE_READY) {
           void startInitialFileAiWarmup(trackLoadGeneration);
@@ -750,6 +923,15 @@ function hasAnyAiTranslationInTrack() {
   return false;
 }
 
+function hasSubtitlesForRetranslatePrompt() {
+  const currentVid = getCurrentVideoId() || '';
+  return hasAnyAiTranslationInTrack() ||
+    (Array.isArray(preloadedSentencesList) && preloadedSentencesList.length > 0) ||
+    preloadedTranslations.size > 0 ||
+    Boolean(lastText) ||
+    Boolean(currentVid && lastLoadedSubtitleSnapshot.videoId === currentVid && lastLoadedSubtitleSnapshot.entries.length > 0);
+}
+
 function getAiDisplayState(sourceText, translationSource = '') {
   if (!currentSettings.aiEnabled || !String(sourceText || '').trim()) return '';
   if (
@@ -904,6 +1086,7 @@ function loadAndApplySettings() {
 try {
   chrome.storage.onChanged.addListener((changes) => {
     if (!checkContext()) return;
+    const prevAiProvider = String(currentSettings.aiProvider || 'gemini').trim().toLowerCase();
     const changedKeys = Object.keys(changes);
     for (const key of changedKeys) {
       currentSettings[key] = changes[key].newValue;
@@ -956,14 +1139,21 @@ try {
       renderedFileCueIndex = -1;
       renderFileCue();
     }
-    const fullReloadChanged = Boolean(changes.lang || changes.enabled || changes.aiEnabled || changes.aiFallback);
+    const didSettingChange = (key) => Boolean(changes[key]) && changes[key].oldValue !== changes[key].newValue;
+    const fullReloadChanged = Boolean(
+      didSettingChange('lang') ||
+      didSettingChange('enabled') ||
+      didSettingChange('aiEnabled') ||
+      didSettingChange('aiFallback')
+    );
     const aiProviderConfigChanged = Boolean(
-      changes.aiProvider ||
+      didSettingChange('aiProvider') ||
       changes.aiConnections ||
       changedKeys.some(key => /ApiKey(?:BaseUrl)?$/.test(key))
     );
 
     if (fullReloadChanged) {
+      exportAllowedAiProviders = null;
       lastText = ""; 
       lastMatchedSource = "";
       lastAiIndicatorSource = "";
@@ -983,20 +1173,29 @@ try {
         resetLiveAsrBuffer();
       }
     } else if (aiProviderConfigChanged && currentSettings.enabled && currentSettings.aiEnabled) {
+      stopFullTrackAiTranslation();
       resetAiTranslationScheduling();
       failedAiTranslations.clear();
       aiTranslationAttempts.clear();
-      if (hasAnyAiTranslationInTrack()) {
+      if (hasSubtitlesForRetranslatePrompt()) {
+        if (!Array.isArray(exportAllowedAiProviders) || !exportAllowedAiProviders.length) {
+          const existing = collectTrackAiProviders(prevAiProvider);
+          exportAllowedAiProviders = existing.length ? existing : [prevAiProvider];
+        }
         setTrackBanner({
           mode: 'ai-provider-changed',
           videoId: getCurrentVideoId() || ''
         });
-      } else if (canRunAiPlayback()) {
-        if (trackMode === TRACK_MODE.FILE_READY) {
-          void startInitialFileAiWarmup(trackLoadGeneration);
-          renderFileCue();
-        } else {
-          flushRealtimeAiBatch();
+        refreshExportMenuIfOpen();
+      } else {
+        exportAllowedAiProviders = null;
+        if (canRunAiPlayback()) {
+          if (trackMode === TRACK_MODE.FILE_READY) {
+            void startInitialFileAiWarmup(trackLoadGeneration);
+            renderFileCue();
+          } else {
+            flushRealtimeAiBatch();
+          }
         }
       }
     }
@@ -1566,6 +1765,16 @@ function ensureSubtitleContainer() {
         });
       },
       getFilenameBase: () => (document.title || '').replace(/\s*-\s*YouTube$/i, '').trim() || 'youtube-subtitles',
+      getExportModeInfo: () => ({
+        aiEnabled: Boolean(currentSettings.aiEnabled),
+        aiProvider: String(currentSettings.aiProvider || 'gemini').toLowerCase(),
+        aiProviders: getExportAllowedAiProviders(),
+        fullAiRunning: isFullTrackAiRunning
+      }),
+      onToggleFullAiTranslate: () => {
+        if (isFullTrackAiRunning) stopFullTrackAiTranslation();
+        else void startFullTrackAiTranslation();
+      },
       getExportEntries: () => {
         const currentVid = getCurrentVideoId() || '';
         if (Array.isArray(preloadedSentencesList) && preloadedSentencesList.length) {
@@ -1576,7 +1785,8 @@ function ensureSubtitleContainer() {
               start: cue.start || 0,
               end,
               source: cue.text || '',
-              translation: preloadedTranslations.get(cue.text) || ''
+              translation: preloadedTranslations.get(cue.text) || '',
+              translationSource: translationSources.get(cue.text) || ''
             };
           });
           if (currentVid) {
@@ -2678,9 +2888,16 @@ function sendTranslationRequest(action, text, lang = currentSettings.lang, optio
       resolve({ text: '', source: '' });
       return;
     }
-    const aiSessionId = aiPlaybackSession;
-    if (action === 'translate_ai' && !canRunAiPlayback()) {
-      resolve({ text: '', source: '', error: 'request_cancelled' }); return;
+    const bypassPlaybackGuard = Boolean(options.bypassPlaybackGuard);
+    const aiSessionId = options.aiSessionId || aiPlaybackSession;
+    if (action === 'translate_ai') {
+      if (bypassPlaybackGuard) {
+        if (!currentSettings.aiEnabled) {
+          resolve({ text: '', source: '', error: 'request_cancelled' }); return;
+        }
+      } else if (!canRunAiPlayback()) {
+        resolve({ text: '', source: '', error: 'request_cancelled' }); return;
+      }
     }
 
     const finish = (response) => resolve({
@@ -2696,13 +2913,14 @@ function sendTranslationRequest(action, text, lang = currentSettings.lang, optio
         text,
         lang,
         sourceLang: currentSourceLang,
+        provider: options.provider || '',
         priority: options.priority || '',
         requestKind: options.requestKind || '',
         aiSessionId: action === 'translate_ai' ? aiSessionId : '',
         connectionFingerprint: action === 'translate_ai'
           ? LasDoscasAI.fingerprint(currentSettings.aiProvider, currentSettings) : ''
       }, (response) => {
-        if (action === 'translate_ai' && aiSessionId !== aiPlaybackSession) {
+        if (action === 'translate_ai' && !bypassPlaybackGuard && aiSessionId !== aiPlaybackSession) {
           resolve({ text: '', source: '', error: 'request_cancelled' }); return;
         }
         if (chrome.runtime.lastError) {
@@ -2760,11 +2978,13 @@ function requestAiTranslation(
   text,
   lang = currentSettings.lang,
   priority = 'visible',
-  allowShortBatch = false
+  allowShortBatch = false,
+  extraOptions = null
 ) {
   return sendTranslationRequest('translate_ai', text, lang, {
     priority,
-    requestKind: allowShortBatch ? 'subtitle_visible' : 'subtitle'
+    requestKind: allowShortBatch ? 'subtitle_visible' : 'subtitle',
+    ...(extraOptions || {})
   });
 }
 
@@ -2953,6 +3173,7 @@ function requestSwitchCaptionTrack(track) {
 }
 
 function cancelTrackLoad() {
+  stopFullTrackAiTranslation();
   trackLoadGeneration += 1;
   autoTranslationWindowSequence += 1;
   autoTranslationWindowAnchor = -1;
@@ -2972,6 +3193,7 @@ function cancelTrackLoad() {
 }
 
 function beginTrackLoad(reason = 'refresh') {
+  exportAllowedAiProviders = null;
   if (isOrphaned || !currentSettings.enabled || !isCCAvailable || !isYouTubeWatchPage()) return;
 
   setLiveAsrConfirmed(false);
@@ -3349,9 +3571,16 @@ function isSameCaptionLanguage(sourceLang, targetLang) {
 }
 
 function isSuspiciouslyOversizedTranslation(sourceText, translatedText) {
-  const srcLen = String(sourceText || '').trim().length;
-  const transLen = String(translatedText || '').trim().length;
+  const src = String(sourceText || '').trim();
+  const trans = String(translatedText || '').trim();
+  const srcLen = src.length;
+  const transLen = trans.length;
   if (!srcLen || !transLen) return false;
+  const hasCjkTrans = /[一-鿿぀-ヿ가-힯]/.test(trans);
+  const isLatinSource = !/[一-鿿぀-ヿ가-힯]/.test(src);
+  if (hasCjkTrans && isLatinSource && transLen >= 45 && transLen > Math.max(srcLen * 1.8, srcLen + 25)) {
+    return true;
+  }
   return transLen > 240 && transLen > Math.max(srcLen * 6, srcLen + 200);
 }
 
@@ -3599,7 +3828,8 @@ function markAiRetryFailure(sourceText, generation) {
 
 function applyAiTranslation(sourceText, result, generation) {
   if (!result?.text || !isAiTranslationSource(result.source) || generation !== trackLoadGeneration ||
-      !currentSettings.enabled || !currentSettings.aiEnabled) return false;
+      !currentSettings.enabled || !currentSettings.aiEnabled ||
+      isSuspiciouslyOversizedTranslation(sourceText, result.text)) return false;
   const origin = result.cached ? 'cache' : 'live';
   aiTranslationOrigins.set(sourceText, origin);
   failedAiTranslations.delete(getAiRequestKey(sourceText, generation));
@@ -4615,7 +4845,8 @@ async function preloadFullTrack(generation, attempt) {
             start: cue.start || 0,
             end,
             source: cue.text || '',
-            translation: preloadedTranslations.get(cue.text) || ''
+            translation: preloadedTranslations.get(cue.text) || '',
+            translationSource: translationSources.get(cue.text) || ''
           };
         })
       };
@@ -4755,11 +4986,11 @@ function toggleFullscreenSettings() {
   fullscreenSettingsIframe.setAttribute('id', 'lasdoscas-fullscreen-iframe');
   
   fullscreenSettingsIframe.style.setProperty('position', 'absolute', 'important');
-  fullscreenSettingsIframe.style.setProperty('top', '60px', 'important');
+  fullscreenSettingsIframe.style.setProperty('top', 'min(60px, max(12px, calc(100% - 592px)))', 'important');
   fullscreenSettingsIframe.style.setProperty('right', '20px', 'important');
   fullscreenSettingsIframe.style.setProperty('width', '360px', 'important');
-
-  fullscreenSettingsIframe.style.setProperty('height', '580px', 'important');
+  fullscreenSettingsIframe.style.setProperty('height', 'min(580px, calc(100% - 24px))', 'important');
+  fullscreenSettingsIframe.style.setProperty('max-height', 'calc(100vh - 24px)', 'important');
   
   fullscreenSettingsIframe.style.setProperty('border', 'none', 'important');
   fullscreenSettingsIframe.style.setProperty('z-index', '2147483647', 'important'); 

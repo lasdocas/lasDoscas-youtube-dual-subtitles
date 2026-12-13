@@ -941,6 +941,7 @@
     yesBtn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
+      session.exportAllowedAiProviders = null;
       updateXRetranslateBanner(session, false);
       const cacheKey = getXSubtitleCacheKey(session);
       if (cacheKey) {
@@ -956,6 +957,7 @@
       session.aiSessionState = currentSettings.aiEnabled ? 'standby' : 'off';
       session.aiSessionOrigin = '';
       updateWrapperAiState(session);
+      session.wrapper?.__lasDoscasRefreshExportMenu?.();
       renderActiveCue(true);
     });
 
@@ -966,12 +968,176 @@
     noBtn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
+      const nextProvider = String(currentSettings.aiProvider || 'gemini').trim().toLowerCase();
+      const kept = Array.isArray(session.exportAllowedAiProviders) && session.exportAllowedAiProviders.length
+        ? session.exportAllowedAiProviders
+        : collectSessionAiProviders(session, nextProvider);
+      session.exportAllowedAiProviders = Array.from(new Set([...kept, nextProvider].filter(Boolean)));
       updateXRetranslateBanner(session, false);
+      session.wrapper?.__lasDoscasRefreshExportMenu?.();
       renderActiveCue(true);
     });
 
     actionsEl.append(yesBtn, noBtn);
     banner.appendChild(actionsEl);
+  }
+
+  function collectSessionAiProviders(session, fallbackProvider = '') {
+    const found = new Set();
+    if (session?.translationSources) {
+      for (const src of session.translationSources.values()) {
+        const normalized = String(src || '').trim().toLowerCase();
+        if (normalized && globalThis.LasDoscasShared?.isAiTranslationSource?.(normalized)) {
+          found.add(normalized);
+        }
+      }
+    }
+    if (!found.size && fallbackProvider) {
+      found.add(String(fallbackProvider).trim().toLowerCase());
+    }
+    return Array.from(found);
+  }
+
+  function getSessionExportAllowedAiProviders(session) {
+    if (Array.isArray(session?.exportAllowedAiProviders) && session.exportAllowedAiProviders.length) {
+      return session.exportAllowedAiProviders;
+    }
+    const current = String(currentSettings.aiProvider || 'gemini').trim().toLowerCase();
+    return current ? [current] : [];
+  }
+
+  function stopXFullAiTranslation(session) {
+    if (!session) return;
+    session.fullAiRunId = (session.fullAiRunId || 0) + 1;
+    const oldSessionId = session.fullAiSessionId || '';
+    session.fullAiSessionId = '';
+    if (oldSessionId) {
+      try {
+        chrome.runtime.sendMessage({ action: 'cancel_ai_requests', aiSessionId: oldSessionId }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch { /* ignore */ }
+    }
+    if (session.fullAiRunning) {
+      session.fullAiRunning = false;
+      if (typeof session.wrapper?.__lasDoscasRefreshExportMenu === 'function') {
+        session.wrapper.__lasDoscasRefreshExportMenu();
+      }
+    }
+  }
+
+  async function startXFullAiTranslation(session) {
+    if (!session?.cues?.length || isOrphaned || !currentSettings.enabled || !currentSettings.aiEnabled) return;
+    if (session.fullAiRunning) {
+      stopXFullAiTranslation(session);
+      return;
+    }
+    const runId = (session.fullAiRunId || 0) + 1;
+    session.fullAiRunId = runId;
+    const fullAiSessionId = `x-fulltrack-${Date.now()}-${runId}`;
+    session.fullAiSessionId = fullAiSessionId;
+    session.fullAiRunning = true;
+    const targetProvider = String(currentSettings.aiProvider || 'gemini').toLowerCase();
+    const expectedSessionId = session.sessionId;
+    const connectionFingerprint = globalThis.LasDoscasAI
+      ? LasDoscasAI.fingerprint(targetProvider, currentSettings)
+      : '';
+    session.wrapper?.__lasDoscasRefreshExportMenu?.();
+
+    let consecutiveFailures = 0;
+    const cueAttempts = new Map();
+    try {
+      while (
+        session.fullAiRunId === runId &&
+        session.sessionId === expectedSessionId &&
+        !isOrphaned &&
+        currentSettings.enabled &&
+        currentSettings.aiEnabled &&
+        String(currentSettings.aiProvider || 'gemini').toLowerCase() === targetProvider
+      ) {
+        const batchTexts = [];
+        const seen = new Set();
+        let firstIdx = -1;
+        for (let i = 0; i < session.cues.length; i += 1) {
+          const text = String(session.cues[i]?.text || '').trim();
+          if (!text || seen.has(text)) continue;
+          seen.add(text);
+          if ((cueAttempts.get(text) || 0) >= 2) continue;
+          const existingSrc = String(session.translationSources?.get?.(text) || '').toLowerCase();
+          const allowedSet = new Set(getSessionExportAllowedAiProviders(session));
+          if ((existingSrc === targetProvider || allowedSet.has(existingSrc)) && session.translations?.get?.(text)) continue;
+          if (firstIdx < 0) firstIdx = i;
+          batchTexts.push(text);
+          if (batchTexts.length >= 12) break;
+        }
+        if (!batchTexts.length) break;
+
+        const contextTexts = firstIdx > 0
+          ? Array.from(new Set(
+              session.cues
+                .slice(Math.max(0, firstIdx - 3), firstIdx)
+                .map((c) => c.text)
+                .filter(Boolean)
+            ))
+          : [];
+
+        const response = await new Promise((resolve) => {
+          try {
+            chrome.runtime.sendMessage(
+              {
+                action: 'translate_ai',
+                platform: 'x',
+                text: buildAiBatchPayload(batchTexts, contextTexts),
+                sourceLang: session.sourceLang || 'en',
+                lang: currentSettings.lang,
+                provider: targetProvider,
+                priority: 'prefetch',
+                requestKind: 'subtitle_visible',
+                connectionFingerprint,
+                aiSessionId: fullAiSessionId
+              },
+              (resp) => {
+                if (chrome.runtime.lastError) resolve(null);
+                else resolve(resp || null);
+              }
+            );
+          } catch {
+            resolve(null);
+          }
+        });
+
+        if (session.fullAiRunId !== runId || session.sessionId !== expectedSessionId) break;
+        const mapped = parseAiBatchResponse(response?.translation || '', batchTexts);
+        if (mapped && mapped.size > 0) {
+          const resultSource = response?.source || targetProvider;
+          for (const [src, trans] of mapped.entries()) {
+            session.translations.set(src, trans);
+            session.translationSources.set(src, resultSource);
+          }
+          batchTexts.forEach((src) => {
+            if (!mapped.has(src)) cueAttempts.set(src, (cueAttempts.get(src) || 0) + 1);
+          });
+          session.aiSessionState = 'enhanced';
+          session.aiSessionOrigin = 'live';
+          scheduleXSubtitleCacheSave(session);
+          if (session === activeSession) {
+            updateWrapperAiState(session);
+            renderActiveCue(true);
+          }
+          session.wrapper?.__lasDoscasRefreshExportMenu?.();
+          consecutiveFailures = 0;
+        } else {
+          consecutiveFailures += 1;
+          if (consecutiveFailures >= 3) break;
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+      }
+    } finally {
+      if (session.fullAiRunId === runId) {
+        session.fullAiRunning = false;
+        session.wrapper?.__lasDoscasRefreshExportMenu?.();
+      }
+    }
   }
 
   function loadXSubtitleCache(session) {
@@ -1435,13 +1601,24 @@
           const match = url.match(/status\/(\d+)/);
           return match ? `x-video-${match[1]}` : 'x-subtitles';
         },
+        getExportModeInfo: () => ({
+          aiEnabled: Boolean(currentSettings.aiEnabled),
+          aiProvider: String(currentSettings.aiProvider || 'gemini').toLowerCase(),
+          aiProviders: getSessionExportAllowedAiProviders(session),
+          fullAiRunning: Boolean(session.fullAiRunning)
+        }),
+        onToggleFullAiTranslate: () => {
+          if (session.fullAiRunning) stopXFullAiTranslation(session);
+          else void startXFullAiTranslation(session);
+        },
         getExportEntries: () => {
           if (Array.isArray(session.cues) && session.cues.length) {
             return session.cues.map((cue) => ({
               start: cue.start || 0,
               end: cue.end || (cue.start || 0) + 2,
               source: cue.text || '',
-              translation: session.translations?.get?.(cue.text) || ''
+              translation: session.translations?.get?.(cue.text) || '',
+              translationSource: session.translationSources?.get?.(cue.text) || ''
             }));
           }
           const src = wrapper.querySelector('.custom-source-text')?.textContent?.trim() || '';
@@ -2032,10 +2209,10 @@
     fullscreenSettingsIframe.src = chrome.runtime.getURL('popup.html?platform=x');
     fullscreenSettingsIframe.id = 'lasdoscas-fullscreen-iframe';
     fullscreenSettingsIframe.style.setProperty('position', 'fixed', 'important');
-    fullscreenSettingsIframe.style.setProperty('top', '60px', 'important');
+    fullscreenSettingsIframe.style.setProperty('top', 'min(60px, max(12px, calc(100vh - 592px)))', 'important');
     fullscreenSettingsIframe.style.setProperty('right', '20px', 'important');
     fullscreenSettingsIframe.style.setProperty('width', '360px', 'important');
-    fullscreenSettingsIframe.style.setProperty('height', '580px', 'important');
+    fullscreenSettingsIframe.style.setProperty('height', 'min(580px, calc(100vh - 24px))', 'important');
     fullscreenSettingsIframe.style.setProperty('border', 'none', 'important');
     fullscreenSettingsIframe.style.setProperty('z-index', '2147483647', 'important');
     fullscreenSettingsIframe.style.setProperty('border-radius', '12px', 'important');
@@ -2167,6 +2344,8 @@
         changedKeys.some((key) => /^x_.*ApiKey(?:BaseUrl)?$/.test(key));
 
       if (activeSession && fullConfigChanged) {
+        activeSession.exportAllowedAiProviders = null;
+        stopXFullAiTranslation(activeSession);
         updateXRetranslateBanner(activeSession, false);
         cancelActiveAiSession();
         activeSession.sessionId = `x_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -2182,13 +2361,20 @@
         updateWrapperAiState(activeSession);
         renderActiveCue(true);
       } else if (activeSession && aiProviderConfigChanged && currentSettings.aiEnabled) {
+        stopXFullAiTranslation(activeSession);
         cancelActiveAiSession();
         activeSession.sessionId = `x_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         activeSession.inflightAi.clear();
         activeSession.aiFailedAt.clear();
-        if (hasSessionAiTranslations(activeSession)) {
+        if (hasSessionAiTranslations(activeSession) || (Array.isArray(activeSession.cues) && activeSession.cues.length > 0)) {
+          if (!Array.isArray(activeSession.exportAllowedAiProviders) || !activeSession.exportAllowedAiProviders.length) {
+            const existing = collectSessionAiProviders(activeSession, prevSettings.aiProvider);
+            activeSession.exportAllowedAiProviders = existing.length ? existing : [String(prevSettings.aiProvider || 'gemini').toLowerCase()];
+          }
           updateXRetranslateBanner(activeSession, true);
+          activeSession.wrapper?.__lasDoscasRefreshExportMenu?.();
         } else {
+          activeSession.exportAllowedAiProviders = null;
           updateWrapperAiState(activeSession);
           renderActiveCue(true);
         }

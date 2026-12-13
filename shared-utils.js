@@ -25,7 +25,11 @@
       exportTxt: 'TXT',
       exportBilingual: '双语',
       exportSourceOnly: '仅原文',
-      exportStatusCount: '已译 {translated}/{total}',
+      exportStatusCount: '{translated}/{total} 已译',
+      exportBadgeAi: 'AI',
+      exportBadgeStandard: '标准',
+      exportTranslateAllAi: 'AI 译完全片',
+      exportStopAi: '停止 AI 翻译',
       exportEmpty: '暂无可导出的字幕',
       exportDone: '已导出'
     }),
@@ -39,6 +43,10 @@
       exportBilingual: 'Dual',
       exportSourceOnly: 'Original',
       exportStatusCount: '{translated}/{total} translated',
+      exportBadgeAi: 'AI',
+      exportBadgeStandard: 'Standard',
+      exportTranslateAllAi: 'Translate all with AI',
+      exportStopAi: 'Stop AI',
       exportEmpty: 'No subtitles available to export',
       exportDone: 'Exported'
     }),
@@ -52,6 +60,10 @@
       exportBilingual: 'Dual',
       exportSourceOnly: 'Original',
       exportStatusCount: '{translated}/{total} traducidos',
+      exportBadgeAi: 'IA',
+      exportBadgeStandard: 'Estándar',
+      exportTranslateAllAi: 'Traducir todo con IA',
+      exportStopAi: 'Detener IA',
       exportEmpty: 'No hay subtítulos disponibles para exportar',
       exportDone: 'Exportado'
     })
@@ -172,8 +184,16 @@
     return blocks.join('\n\n') + (blocks.length ? '\n' : '');
   }
 
-  function getExportTranslationStats(entries) {
+  function getExportTranslationStats(entries, options = {}) {
     if (!Array.isArray(entries) || !entries.length) return { total: 0, translated: 0 };
+    const providerList = Array.isArray(options?.aiProviders)
+      ? options.aiProviders.map((p) => String(p || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+    const singleProvider = String(options?.aiProvider || '').trim().toLowerCase();
+    const allowedProviders = providerList.length
+      ? new Set(providerList)
+      : (singleProvider ? new Set([singleProvider]) : null);
+    const requireAiProvider = Boolean(options?.aiEnabled && allowedProviders && allowedProviders.size > 0);
     let total = 0;
     let translated = 0;
     for (const item of entries) {
@@ -181,7 +201,13 @@
       const trans = String(item?.translation || '').trim();
       if (!src && !trans) continue;
       total += 1;
-      if (trans) translated += 1;
+      if (!trans) continue;
+      if (requireAiProvider) {
+        const itemSource = String(item?.translationSource || '').trim().toLowerCase();
+        if (allowedProviders.has(itemSource)) translated += 1;
+      } else {
+        translated += 1;
+      }
     }
     return { total, translated };
   }
@@ -252,7 +278,7 @@
     }
   }
 
-  function mountLearningTools(wrapper, { getUiLang, getShowTrans, getTempHidden, onToggleTranslation, getExportEntries, getFilenameBase } = {}) {
+  function mountLearningTools(wrapper, { getUiLang, getShowTrans, getTempHidden, onToggleTranslation, getExportEntries, getExportModeInfo, onToggleFullAiTranslate, getFilenameBase } = {}) {
     if (!wrapper || wrapper.querySelector('.lasdoscas-learning-tools')) return;
 
     const container = document.createElement('div');
@@ -283,11 +309,13 @@
         </button>
         <div class="lasdoscas-export-menu" role="menu">
           <div class="lasdoscas-export-status" data-status-tone="none">
+            <span class="lasdoscas-export-mode-badge" data-mode="standard" hidden></span>
             <span class="lasdoscas-export-status-text"></span>
             <svg class="lasdoscas-export-status-check" viewBox="0 0 1024 1024" aria-hidden="true">
               <path d="M544.234145 146.178267c-202.342428 0-366.335433 163.993005-366.335433 366.335433 0 202.343451 163.993005 366.332363 366.335433 366.332363 202.366987 0 366.331339-163.988912 366.331339-366.332363C910.565485 310.171272 746.577596 146.178267 544.234145 146.178267L544.234145 146.178267zM475.964272 690.441065 312.25984 526.736633l37.042661-37.042661L475.964272 616.355743l263.221983-263.225053 37.042661 37.042661L475.964272 690.441065 475.964272 690.441065z" fill="#63e6be"></path>
             </svg>
           </div>
+          <button type="button" class="lasdoscas-export-ai-all-btn" hidden></button>
           <div class="lasdoscas-export-row" data-export-group="bilingual">
             <span class="lasdoscas-export-row-label"></span>
             <div class="lasdoscas-export-row-btns">
@@ -317,20 +345,37 @@
     const hideBtn = container.querySelector('.lasdoscas-hide-trans-btn');
     const exportBtn = container.querySelector('.lasdoscas-export-btn');
     const exportMenu = container.querySelector('.lasdoscas-export-menu');
+    const aiAllBtn = container.querySelector('.lasdoscas-export-ai-all-btn');
     let exportFeedbackTimer = null;
+    let exportRefreshTimer = null;
 
     const refreshExportMenu = () => {
       if (!exportMenu) return;
       const text = getLearningToolsUiText(getUiLang?.());
       const entries = typeof getExportEntries === 'function' ? getExportEntries() : [];
-      const { total, translated } = getExportTranslationStats(entries);
+      const modeInfo = typeof getExportModeInfo === 'function' ? (getExportModeInfo() || {}) : {};
+      const aiEnabled = Boolean(modeInfo.aiEnabled);
+      const aiProvider = String(modeInfo.aiProvider || '').trim();
+      const aiProviders = Array.isArray(modeInfo.aiProviders) ? modeInfo.aiProviders : null;
+      const fullAiRunning = Boolean(modeInfo.fullAiRunning);
+      const { total, translated } = getExportTranslationStats(entries, { aiEnabled, aiProvider, aiProviders });
       const statusEl = exportMenu.querySelector('.lasdoscas-export-status');
+      const badgeEl = exportMenu.querySelector('.lasdoscas-export-mode-badge');
       const biLabel = exportMenu.querySelector('[data-export-group="bilingual"] .lasdoscas-export-row-label');
       const srcLabel = exportMenu.querySelector('[data-export-group="source"] .lasdoscas-export-row-label');
       if (biLabel) biLabel.textContent = text.exportBilingual;
       if (srcLabel) srcLabel.textContent = text.exportSourceOnly;
 
       const isFullyTranslated = total > 0 && translated >= total;
+      if (badgeEl) {
+        if (total === 0) {
+          badgeEl.hidden = true;
+        } else {
+          badgeEl.hidden = false;
+          badgeEl.setAttribute('data-mode', aiEnabled ? 'ai' : 'standard');
+          badgeEl.textContent = aiEnabled ? text.exportBadgeAi : text.exportBadgeStandard;
+        }
+      }
       if (statusEl) {
         const statusTextEl = statusEl.querySelector('.lasdoscas-export-status-text');
         const nextText = total === 0
@@ -343,6 +388,13 @@
         statusEl.setAttribute('data-status-tone', isFullyTranslated ? 'all' : (total > 0 ? 'partial' : 'none'));
       }
 
+      if (aiAllBtn) {
+        const showAiAll = aiEnabled && total > 0 && !isFullyTranslated && typeof onToggleFullAiTranslate === 'function';
+        aiAllBtn.hidden = !showAiAll;
+        aiAllBtn.classList.toggle('is-running', fullAiRunning);
+        aiAllBtn.textContent = fullAiRunning ? text.exportStopAi : text.exportTranslateAllAi;
+      }
+
       exportMenu.querySelectorAll('.lasdoscas-export-option').forEach((btn) => {
         const mode = btn.getAttribute('data-export-mode');
         const disabled = total === 0 || (mode === 'bilingual' && !isFullyTranslated);
@@ -351,8 +403,31 @@
       });
     };
 
+    wrapper.__lasDoscasRefreshExportMenu = refreshExportMenu;
+
+    aiAllBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof onToggleFullAiTranslate === 'function') {
+        onToggleFullAiTranslate();
+        refreshExportMenu();
+      }
+    });
+
     const setMenuOpen = (open) => {
-      if (open) refreshExportMenu();
+      clearInterval(exportRefreshTimer);
+      exportRefreshTimer = null;
+      if (open) {
+        refreshExportMenu();
+        exportRefreshTimer = setInterval(() => {
+          if (!wrapper.isConnected || wrapper.getAttribute('data-export-menu-open') !== 'true') {
+            clearInterval(exportRefreshTimer);
+            exportRefreshTimer = null;
+            return;
+          }
+          refreshExportMenu();
+        }, 600);
+      }
       wrapper.setAttribute('data-export-menu-open', open ? 'true' : 'false');
       exportBtn?.setAttribute('aria-expanded', open ? 'true' : 'false');
     };

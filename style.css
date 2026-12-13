@@ -803,6 +803,7 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
 .lasdoscas-export-menu {
   position: absolute !important;
   bottom: calc(100% + 8px) !important;
+  font-family: 'Segoe UI', Arial, sans-serif !important;
   right: -36px !important;
   left: auto !important;
   transform: translateY(4px) !important;
@@ -810,7 +811,9 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   flex-direction: column !important;
   align-items: stretch !important;
   gap: 7px !important;
-  width: 184px !important;
+  min-width: 204px !important;
+  width: max-content !important;
+  max-width: min(360px, calc(100vw - 24px)) !important;
   box-sizing: border-box !important;
   padding: 8px 10px !important;
   border-radius: 8px !important;
@@ -828,13 +831,21 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 5px !important;
-  padding-bottom: 5px !important;
+  gap: 6px !important;
+  min-height: 20px !important;
+  padding: 0 0 6px 0 !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
-  font: 500 11px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  font: 500 11px/1 'Segoe UI', Arial, sans-serif !important;
   color: rgba(255, 255, 255, 0.72) !important;
   white-space: nowrap !important;
   text-align: center !important;
+}
+
+.lasdoscas-export-status-text {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  line-height: 1 !important;
 }
 
 .lasdoscas-export-status-check {
@@ -845,7 +856,7 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
 }
 
 .lasdoscas-export-status[data-status-tone="all"] .lasdoscas-export-status-check {
-  display: inline-block !important;
+  display: block !important;
 }
 
 .lasdoscas-export-status[data-status-tone="all"] {
@@ -864,7 +875,7 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
 }
 
 .lasdoscas-export-row-label {
-  font: 600 11px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  font: 600 11px/1.2 'Segoe UI', Arial, sans-serif !important;
   color: rgba(255, 255, 255, 0.86) !important;
   white-space: nowrap !important;
 }
@@ -889,7 +900,7 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
   margin: 0 !important;
   background: rgba(255, 255, 255, 0.08) !important;
   color: #ffffff !important;
-  font: 600 11px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  font: 600 11px/1.2 'Segoe UI', Arial, sans-serif !important;
   letter-spacing: 0.03em !important;
   cursor: pointer !important;
   white-space: nowrap !important;
@@ -1034,4 +1045,73 @@ body[data-yt-dual-sub-active="true"] .ytp-caption-window-container {
 
 .lasdoscas-inline-status-text {
   color: #cbd5e1 !important;
+}
+
+/* v4.7.18: Export popover mode badge (AI vs Standard) & Translate-all-with-AI button */
+.lasdoscas-export-mode-badge {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 18px !important;
+  padding: 0 6px !important;
+  border: none !important;
+  border-radius: 4px !important;
+  font: 400 10px/1 'Segoe UI', Arial, sans-serif !important;
+  letter-spacing: 0.02em !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
+.lasdoscas-export-mode-badge[hidden] {
+  display: none !important;
+}
+
+.lasdoscas-export-mode-badge[data-mode="ai"] {
+  background: rgba(99, 230, 190, 0.16) !important;
+  border: none !important;
+  color: #63e6be !important;
+}
+
+.lasdoscas-export-mode-badge[data-mode="standard"] {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border: none !important;
+  color: #cbd5e1 !important;
+}
+
+.lasdoscas-export-ai-all-btn {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  height: 26px !important;
+  box-sizing: border-box !important;
+  padding: 0 10px !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 4px !important;
+  background: #176b57 !important;
+  color: #ffffff !important;
+  font: 500 12px/1 'Segoe UI', Arial, sans-serif !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  transition: background 120ms ease, color 120ms ease !important;
+}
+
+.lasdoscas-export-ai-all-btn[hidden] {
+  display: none !important;
+}
+
+.lasdoscas-export-ai-all-btn:hover {
+  background: #0f5b49 !important;
+  color: #ffffff !important;
+}
+
+.lasdoscas-export-ai-all-btn.is-running {
+  background: rgba(251, 191, 36, 0.22) !important;
+  border: none !important;
+  color: #fde68a !important;
+}
+
+.lasdoscas-export-ai-all-btn.is-running:hover {
+  background: rgba(251, 191, 36, 0.32) !important;
 }

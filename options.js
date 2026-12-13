@@ -12,8 +12,8 @@
       langText: '中文',
       themeLight: '浅色',
       themeDark: '深色',
-      learningToolsTitle: '语言学习工具',
-      learningToolsDesc: '开启后，在字幕背景板复制按钮左侧显示语言学习按钮组，支持一键隐藏/显示译文与导出双语 SRT / TXT 字幕。',
+      learningToolsTitle: '字幕扩展工具',
+      learningToolsDesc: '开启后，在字幕背景板复制按钮左侧显示字幕工具按钮组，支持一键隐藏/显示译文与导出双语 SRT / TXT 字幕。',
       ytLearningToolsLabel: '在 YouTube 启用',
       xLearningToolsLabel: '在 X 启用',
       learningToolsToggleHint: '默认关闭，可按平台独立开启。',
@@ -42,7 +42,7 @@
       langText: 'English',
       themeLight: 'Light',
       themeDark: 'Dark',
-      learningToolsTitle: 'Language Learning',
+      learningToolsTitle: 'Subtitle Extras',
       learningToolsDesc: 'Show learning controls to the left of the subtitle copy button to quickly hide/show translations and export bilingual SRT / TXT files.',
       ytLearningToolsLabel: 'Enable on YouTube',
       xLearningToolsLabel: 'Enable on X',
@@ -72,7 +72,7 @@
       langText: 'Español',
       themeLight: 'Claro',
       themeDark: 'Oscuro',
-      learningToolsTitle: 'Aprendizaje de idiomas',
+      learningToolsTitle: 'Extras de subtítulos',
       learningToolsDesc: 'Muestra controles a la izquierda del botón de copia para ocultar/mostrar la traducción y exportar subtítulos bilingües en SRT / TXT.',
       ytLearningToolsLabel: 'Activar en YouTube',
       xLearningToolsLabel: 'Activar en X',
@@ -164,7 +164,7 @@
     setText('exportIncludeKeysHint', dict.includeApiKeysHint);
     setText('exportConfigBtnText', dict.exportBtn);
     setText('importConfigBtnText', dict.importBtn);
-    const extVersion = chrome?.runtime?.getManifest?.()?.version || '4.7.17';
+    const extVersion = chrome?.runtime?.getManifest?.()?.version || '4.7.19';
     setText('optionsFooterText', `v${extVersion} | ${dict.footerCrafted} | 2026`);
     updateThemeButtonLabel();
     renderBackupStatus();
