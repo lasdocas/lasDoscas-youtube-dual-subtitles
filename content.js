@@ -135,6 +135,16 @@ function checkContext() {
   }
 }
 
+function safeGetRuntimeUrl(path) {
+  if (isOrphaned || !checkContext()) return '';
+  try {
+    return chrome.runtime.getURL(path);
+  } catch {
+    dieQuietly();
+    return '';
+  }
+}
+
 function isYouTubeWatchPage() {
   return window.location.pathname === '/watch' && new URLSearchParams(window.location.search).has('v');
 }
@@ -1461,13 +1471,15 @@ function updateCopyButtonLanguage(wrapper = document.querySelector('.custom-subt
 }
 
 function updateCopyButtonIcon(wrapper = document.querySelector('.custom-subtitle-wrapper')) {
-  if (isOrphaned) return;
+  if (isOrphaned || !checkContext()) return;
   const button = wrapper?.querySelector('.lasdoscas-copy-button');
   const icon = button?.querySelector('.lasdoscas-copy-main-icon');
   if (!button || !icon || button.classList.contains('is-copied')) return;
 
   const useFullCopy = isShiftPressed;
-  icon.src = chrome.runtime.getURL(useFullCopy ? 'copyfull48.svg' : 'copy48.svg');
+  const iconUrl = safeGetRuntimeUrl(useFullCopy ? 'copyfull48.svg' : 'copy48.svg');
+  if (!iconUrl) return;
+  icon.src = iconUrl;
   button.setAttribute('data-copy-mode', useFullCopy ? 'full' : 'subtitle');
   updateCopyButtonLanguage(wrapper);
 }
@@ -1734,10 +1746,10 @@ function ensureSubtitleContainer() {
 
     wrapper.innerHTML = `
       <button type="button" class="lasdoscas-ai-indicator" aria-pressed="false">
-        <img class="lasdoscas-ai-off-icon" alt="" src="${chrome.runtime.getURL('ai_off.svg')}">
-        <img class="lasdoscas-ai-loading-icon" alt="" src="${chrome.runtime.getURL('ai_loading.svg')}">
-        <img class="lasdoscas-ai-standby-icon" alt="" src="${chrome.runtime.getURL('ai_standby.svg')}">
-        <img class="lasdoscas-ai-ready-icon" alt="" src="${chrome.runtime.getURL('ai.svg')}">
+        <img class="lasdoscas-ai-off-icon" alt="" src="${safeGetRuntimeUrl('ai_off.svg')}">
+        <img class="lasdoscas-ai-loading-icon" alt="" src="${safeGetRuntimeUrl('ai_loading.svg')}">
+        <img class="lasdoscas-ai-standby-icon" alt="" src="${safeGetRuntimeUrl('ai_standby.svg')}">
+        <img class="lasdoscas-ai-ready-icon" alt="" src="${safeGetRuntimeUrl('ai.svg')}">
         <span class="lasdoscas-ai-tooltip" role="tooltip"></span>
       </button>
       <div class="lasdoscas-live-asr-indicator" role="status" tabindex="-1"
@@ -1750,8 +1762,8 @@ function ensureSubtitleContainer() {
       <div class="custom-translated-text" dir="auto">&nbsp;</div>
       <button type="button" class="lasdoscas-copy-button" data-copy-mode="subtitle" tabindex="-1">
         <span class="lasdoscas-copy-icon" aria-hidden="true">
-          <img class="lasdoscas-copy-main-icon" alt="" src="${chrome.runtime.getURL('copy48.svg')}">
-          <img class="lasdoscas-copy-check-icon" alt="" src="${chrome.runtime.getURL('check48.svg')}">
+          <img class="lasdoscas-copy-main-icon" alt="" src="${safeGetRuntimeUrl('copy48.svg')}">
+          <img class="lasdoscas-copy-check-icon" alt="" src="${safeGetRuntimeUrl('check48.svg')}">
         </span>
       </button>
     `;
@@ -2163,7 +2175,7 @@ function ensurePlayerPluginControl() {
     control.setAttribute('aria-label', 'lasDoscas controls');
     control.innerHTML = `
       <button type="button" class="lasdoscas-player-icon ytp-button" aria-label="lasDoscas settings" title="lasDoscas settings">
-        <img alt="" width="24" height="24" src="${chrome.runtime.getURL('icon48.png')}">
+        <img alt="" width="24" height="24" src="${safeGetRuntimeUrl('icon48.png')}">
       </button>
       <label class="lasdoscas-player-switch" title="Toggle lasDoscas subtitles">
         <input type="checkbox" aria-label="Toggle lasDoscas subtitles">
@@ -4990,8 +5002,10 @@ function toggleFullscreenSettings() {
     return;
   }
 
+  const iframeUrl = safeGetRuntimeUrl('popup.html?platform=youtube');
+  if (!iframeUrl) return;
   fullscreenSettingsIframe = document.createElement('iframe');
-  fullscreenSettingsIframe.src = chrome.runtime.getURL('popup.html?platform=youtube');
+  fullscreenSettingsIframe.src = iframeUrl;
   fullscreenSettingsIframe.setAttribute('id', 'lasdoscas-fullscreen-iframe');
   
   fullscreenSettingsIframe.style.setProperty('position', 'absolute', 'important');
@@ -5018,10 +5032,10 @@ function removeFullscreenSettings() {
 }
 
 window.addEventListener('message', (event) => {
-  if (isOrphaned) return;
+  if (isOrphaned || !checkContext()) return;
 
-  const expectedOrigin = chrome.runtime.getURL('').replace(/\/$/, '');
-  if (event.origin !== expectedOrigin) {
+  const expectedOrigin = safeGetRuntimeUrl('').replace(/\/$/, '');
+  if (!expectedOrigin || event.origin !== expectedOrigin) {
     return;
   }
   

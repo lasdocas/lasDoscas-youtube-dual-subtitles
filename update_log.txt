@@ -1,3 +1,10 @@
+v4.8.1 - 2026-12-15
+
+- 修复 X 平台点击静音/取消静音按钮后不弹出字幕背景框且误关官方字幕的问题：不再将处于 showing 状态的原生 textTracks 强制改为 hidden，仅在插件字幕框实际展示时通过 [data-lasdoscas-x-active="true"] CSS 规则在视觉上隐藏原生字幕层，避免破坏 X 播放器官方 CC 状态；仅对当前激活视频的 disabled 字幕轨按需切为 hidden 并监听 cuechange。
+- 修复 X 时间流切换静音时残留遮蔽状态的问题：在 evaluateVideoCandidate() 中将隐藏字幕框改为调用 deactivateCurrentSession() 干净退出当前会话并移除遮蔽属性，静音时正常交还官方字幕，再次取消静音时自动复用已缓存字幕与译文弹出双语字幕框。
+- 增强 X 平台字幕轨捕获与恢复可靠性：x-page-bridge.js 增加早期桥接消息缓冲回放，并在性能条目恢复中补全 .m3u8 播放列表；x-content.js 补充从 CSS background-image 提取 mediaId、.m3u8 字幕轨拉取解析及失败缓存自动清理，并将 manifest.json 主机权限扩展至 https://*.twimg.com/*。
+- 修复扩展更新或重载后未刷新页面时，YouTube 与 X 端因上下文失效抛出 Uncaught Error: Extension context invalidated 的问题：在 content.js 与 x-content.js 中封装 safeGetRuntimeUrl()，并在 window message 监听及复制图标切换入口统一前置 checkContext() 检查，失效时静默清理退出。
+
 v4.8 - 2026-12-14
 
 - 统一深色模式面板色彩：popup.html 深色背景与独立设置页（options.html）深色模式下的卡片及顶栏底色均调整为与字幕导出弹窗一致的 rgba(20, 20, 20, 0.96)，并将设置页深色底色微调为 #0c0d0f，整体视觉更沉稳统一。

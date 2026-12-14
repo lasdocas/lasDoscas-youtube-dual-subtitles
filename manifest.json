@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "4.8",
+  "version": "4.8.1",
   "description": "__MSG_extDesc__",
   "default_locale": "en",
   "author": "lasdocas",
@@ -15,7 +15,7 @@
     "*://*.x.com/*",
     "*://twitter.com/*",
     "*://*.twitter.com/*",
-    "https://video.twimg.com/*"
+    "https://*.twimg.com/*"
   ],
   "optional_host_permissions": [
     "http://127.0.0.1/*",

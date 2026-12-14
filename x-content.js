@@ -143,6 +143,16 @@
     }
   }
 
+  function safeGetRuntimeUrl(path) {
+    if (isOrphaned || !checkContext()) return '';
+    try {
+      return chrome.runtime.getURL(path);
+    } catch {
+      dieQuietly();
+      return '';
+    }
+  }
+
   function dieQuietly() {
     if (isOrphaned) return;
     isOrphaned = true;
@@ -305,12 +315,16 @@
       try {
         chrome.runtime.sendMessage({ action: 'fetch_x_subtitle_text', url }, (response) => {
           if (chrome.runtime.lastError || !response?.ok) {
+            fetchedTextUrlCache.delete(url);
             resolve('');
             return;
           }
-          resolve(String(response.text || ''));
+          const text = String(response.text || '');
+          if (!text) fetchedTextUrlCache.delete(url);
+          resolve(text);
         });
       } catch {
+        fetchedTextUrlCache.delete(url);
         resolve('');
       }
     });
@@ -320,6 +334,34 @@
       fetchedTextUrlCache.delete(fetchedTextUrlCache.keys().next().value);
     }
     return promise;
+  }
+
+  function parseHlsSubtitleTracksFromPlaylist(playlistText, baseUrl) {
+    if (!playlistText || !playlistText.includes('#EXTM3U')) return [];
+    const tracks = [];
+    for (const rawLine of playlistText.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line.startsWith('#EXT-X-MEDIA:')) continue;
+      if (!/TYPE=SUBTITLES/i.test(line)) continue;
+      const uriMatch = line.match(/URI="([^"]+)"/i);
+      if (!uriMatch) continue;
+      const langMatch = line.match(/LANGUAGE="([^"]*)"/i);
+      const nameMatch = line.match(/NAME="([^"]*)"/i);
+      const autoMatch = line.match(/AUTOSELECT=(YES|NO)/i);
+      const defaultMatch = line.match(/DEFAULT=(YES|NO)/i);
+      try {
+        tracks.push({
+          url: new URL(uriMatch[1], baseUrl).href,
+          languageCode: (langMatch && langMatch[1]) || '',
+          name: (nameMatch && nameMatch[1]) || '',
+          isDefault: Boolean(defaultMatch && defaultMatch[1].toUpperCase() === 'YES'),
+          isAutoSelect: Boolean(autoMatch && autoMatch[1].toUpperCase() === 'YES')
+        });
+      } catch {
+        // Skip invalid URI.
+      }
+    }
+    return tracks;
   }
 
   function parseHlsVttSegmentUrls(playlistText, baseUrl) {
@@ -336,6 +378,40 @@
       }
     }
     return urls;
+  }
+
+  async function loadM3u8UrlIntoStore(url, mediaId = '') {
+    const playlistText = await fetchSubtitleTextViaBackground(url);
+    if (!playlistText || !playlistText.includes('#EXTM3U')) return;
+    const tracks = parseHlsSubtitleTracksFromPlaylist(playlistText, url);
+    if (tracks.length > 0) {
+      const preferred =
+        tracks.find((t) => t.isDefault) ||
+        tracks.find((t) => t.isAutoSelect) ||
+        tracks[0];
+      if (preferred) {
+        await loadHlsSubtitleTrackIntoStore(preferred, mediaId);
+      }
+      return;
+    }
+    const segmentUrls = parseHlsVttSegmentUrls(playlistText, url);
+    if (segmentUrls.length > 0) {
+      const allCues = [];
+      const batchSize = 4;
+      for (let i = 0; i < segmentUrls.length; i += batchSize) {
+        const batch = segmentUrls.slice(i, i + batchSize);
+        const texts = await Promise.all(batch.map((segUrl) => fetchSubtitleTextViaBackground(segUrl)));
+        for (const segText of texts) {
+          if (segText) allCues.push(...parseWebVtt(segText));
+        }
+      }
+      if (allCues.length) {
+        mergeCuesIntoMediaStore(mediaId, allCues, {
+          url,
+          languageCode: extractLanguageFromVttUrl(url)
+        });
+      }
+    }
   }
 
   function mergeCuesIntoMediaStore(mediaId, newCues, meta = {}) {
@@ -501,10 +577,18 @@
   function getVideoMediaId(video) {
     if (!video) return '';
     const candidates = [video.poster, video.currentSrc, video.src];
-    const container = getVideoPlayerContainer(video);
-    if (container) {
+    const containers = new Set();
+    const primaryContainer = getVideoPlayerContainer(video);
+    if (primaryContainer) containers.add(primaryContainer);
+    const videoComponent = video.closest('[data-testid="videoComponent"]');
+    if (videoComponent) containers.add(videoComponent);
+
+    for (const container of containers) {
       container.querySelectorAll('img[src]').forEach((img) => {
         candidates.push(img.getAttribute('src'));
+      });
+      container.querySelectorAll('[style*="background-image"]').forEach((el) => {
+        candidates.push(el.getAttribute('style') || '');
       });
     }
     for (const candidate of candidates) {
@@ -693,7 +777,7 @@
       control.setAttribute('aria-label', 'lasDoscas controls');
       control.innerHTML = `
         <button type="button" class="lasdoscas-player-icon" aria-label="lasDoscas settings" title="lasDoscas settings">
-          <img alt="" width="20" height="20" src="${chrome.runtime.getURL('icon48.png')}">
+          <img alt="" width="20" height="20" src="${safeGetRuntimeUrl('icon48.png')}">
         </button>
         <label class="lasdoscas-player-switch" title="Toggle lasDoscas subtitles">
           <input type="checkbox" aria-label="Toggle lasDoscas subtitles">
@@ -754,14 +838,34 @@
   // ==========================================
   // Native HTML5 textTracks Extraction
   // ==========================================
-  function extractCuesFromNativeTextTracks(video) {
+  const listenedNativeTracks = new WeakSet();
+
+  function attachNativeTrackCueListener(video, track) {
+    if (!track || listenedNativeTracks.has(track) || typeof track.addEventListener !== 'function') return;
+    listenedNativeTracks.add(track);
+    track.addEventListener('cuechange', () => {
+      if (isOrphaned || !currentSettings.enabled) return;
+      if (video === activeVideo) {
+        renderActiveCue(true);
+      }
+    });
+  }
+
+  function extractCuesFromNativeTextTracks(video, { allowActivateDisabled = false } = {}) {
     if (!video?.textTracks || !video.textTracks.length) return null;
     for (let i = 0; i < video.textTracks.length; i += 1) {
       const track = video.textTracks[i];
       if (!track) continue;
       if (track.kind !== 'subtitles' && track.kind !== 'captions') continue;
-      if ((track.mode === 'disabled' || track.mode === 'showing') && currentSettings.enabled) {
+      // Never flip a 'showing' track to 'hidden': doing so turns off X's official
+      // captions and can cause X's player to stop feeding cues. Visual suppression
+      // while our dual-subtitle wrapper is active is handled cleanly via CSS
+      // ([data-lasdoscas-x-active="true"] video::-webkit-media-text-track-container).
+      // Only move a 'disabled' track to 'hidden' when actively loading cues for
+      // an active session (e.g. right after unmuting when X disables auto-CC).
+      if (allowActivateDisabled && track.mode === 'disabled' && currentSettings.enabled) {
         track.mode = 'hidden';
+        attachNativeTrackCueListener(video, track);
       }
       if (track.cues && track.cues.length > 0) {
         const rawCues = [];
@@ -785,15 +889,10 @@
     return null;
   }
 
-  function suppressNativeTextTracks(video, suppress) {
-    if (!video?.textTracks) return;
-    for (let i = 0; i < video.textTracks.length; i += 1) {
-      const track = video.textTracks[i];
-      if (!track || (track.kind !== 'subtitles' && track.kind !== 'captions')) continue;
-      if (suppress && track.mode === 'showing') {
-        track.mode = 'hidden';
-      }
-    }
+  function suppressNativeTextTracks() {
+    // Visual hiding of native captions is controlled purely by the
+    // [data-lasdoscas-x-active="true"] attribute + CSS rule so X's official
+    // caption state (track.mode) is never turned off or corrupted.
   }
 
   // ==========================================
@@ -830,7 +929,7 @@
     return session;
   }
 
-  function resolveSessionCues(session) {
+  function resolveSessionCues(session, { allowActivateDisabled = false } = {}) {
     if (!session?.video) return false;
     if (!session.mediaId) {
       session.mediaId = getVideoMediaId(session.video);
@@ -846,20 +945,33 @@
       if (session.cues.length > 0) return true;
     }
 
-    const nativeResult = extractCuesFromNativeTextTracks(session.video);
+    const nativeResult = extractCuesFromNativeTextTracks(session.video, { allowActivateDisabled });
     if (nativeResult && nativeResult.cues.length > session.cues.length) {
       session.cues = nativeResult.cues;
       if (nativeResult.languageCode) session.sourceLang = nativeResult.languageCode;
       return true;
     }
 
-    if (!session.cues.length && session.video === activeVideo && recentUnmappedTracks.length > 0) {
+    if (!session.cues.length && session.video === activeVideo) {
       const now = Date.now();
-      for (let i = recentUnmappedTracks.length - 1; i >= 0; i -= 1) {
-        const candidate = recentUnmappedTracks[i];
-        if (now - candidate.observedAt <= RECENT_UNMAPPED_VTT_WINDOW_MS && candidate.cues.length) {
-          session.cues = candidate.cues;
-          if (candidate.languageCode) session.sourceLang = candidate.languageCode;
+      if (recentUnmappedTracks.length > 0) {
+        for (let i = recentUnmappedTracks.length - 1; i >= 0; i -= 1) {
+          const candidate = recentUnmappedTracks[i];
+          if (now - candidate.observedAt <= RECENT_UNMAPPED_VTT_WINDOW_MS && candidate.cues.length) {
+            session.cues = candidate.cues;
+            if (candidate.languageCode) session.sourceLang = candidate.languageCode;
+            return true;
+          }
+        }
+      }
+      // Fallback when X strips poster/img so session.mediaId is empty, but a
+      // single unambiguous subtitle track exists in mediaSubtitleStore.
+      if (!session.mediaId && mediaSubtitleStore.size === 1) {
+        const [onlyMediaId, onlyEntry] = mediaSubtitleStore.entries().next().value;
+        if (onlyEntry?.cues?.length && (isTweetDetailPage() || now - onlyEntry.updatedAt <= RECENT_UNMAPPED_VTT_WINDOW_MS)) {
+          session.mediaId = onlyMediaId;
+          session.cues = onlyEntry.cues;
+          if (onlyEntry.languageCode) session.sourceLang = onlyEntry.languageCode;
           return true;
         }
       }
@@ -1484,7 +1596,7 @@
   }
 
   function updateCopyButtonState(wrapper) {
-    if (!wrapper) return;
+    if (!wrapper || isOrphaned || !checkContext()) return;
     const sourceText = wrapper.querySelector('.custom-source-text')?.textContent?.trim() || '';
     const available = Boolean(sourceText && sourceText !== '\u00a0');
     wrapper.setAttribute('data-copy-available', available ? 'true' : 'false');
@@ -1500,7 +1612,8 @@
     btn.setAttribute('aria-disabled', available ? 'false' : 'true');
     const mainIcon = btn.querySelector('.lasdoscas-copy-main-icon');
     if (mainIcon) {
-      mainIcon.src = chrome.runtime.getURL(isShiftPressed ? 'copyfull48.svg' : 'copy48.svg');
+      const iconUrl = safeGetRuntimeUrl(isShiftPressed ? 'copyfull48.svg' : 'copy48.svg');
+      if (iconUrl) mainIcon.src = iconUrl;
     }
   }
 
@@ -1541,18 +1654,18 @@
 
       wrapper.innerHTML = `
         <button type="button" class="lasdoscas-ai-indicator" aria-pressed="false">
-          <img class="lasdoscas-ai-off-icon" alt="" src="${chrome.runtime.getURL('ai_off.svg')}">
-          <img class="lasdoscas-ai-loading-icon" alt="" src="${chrome.runtime.getURL('ai_loading.svg')}">
-          <img class="lasdoscas-ai-standby-icon" alt="" src="${chrome.runtime.getURL('ai_standby.svg')}">
-          <img class="lasdoscas-ai-ready-icon" alt="" src="${chrome.runtime.getURL('ai.svg')}">
+          <img class="lasdoscas-ai-off-icon" alt="" src="${safeGetRuntimeUrl('ai_off.svg')}">
+          <img class="lasdoscas-ai-loading-icon" alt="" src="${safeGetRuntimeUrl('ai_loading.svg')}">
+          <img class="lasdoscas-ai-standby-icon" alt="" src="${safeGetRuntimeUrl('ai_standby.svg')}">
+          <img class="lasdoscas-ai-ready-icon" alt="" src="${safeGetRuntimeUrl('ai.svg')}">
           <span class="lasdoscas-ai-tooltip" role="tooltip"></span>
         </button>
         <div class="custom-source-text" dir="auto">&nbsp;</div>
         <div class="custom-translated-text" dir="auto">&nbsp;</div>
         <button type="button" class="lasdoscas-copy-button" data-copy-mode="subtitle" tabindex="-1">
           <span class="lasdoscas-copy-icon" aria-hidden="true">
-            <img class="lasdoscas-copy-main-icon" alt="" src="${chrome.runtime.getURL('copy48.svg')}">
-            <img class="lasdoscas-copy-check-icon" alt="" src="${chrome.runtime.getURL('check48.svg')}">
+            <img class="lasdoscas-copy-main-icon" alt="" src="${safeGetRuntimeUrl('copy48.svg')}">
+            <img class="lasdoscas-copy-check-icon" alt="" src="${safeGetRuntimeUrl('check48.svg')}">
           </span>
         </button>
       `;
@@ -1788,7 +1901,7 @@
 
     ensureXPlayerPluginControl(activeVideo);
 
-    const hasCues = resolveSessionCues(activeSession);
+    const hasCues = resolveSessionCues(activeSession, { allowActivateDisabled: true });
     publishCcAvailability(hasCues);
     if (!hasCues) {
       removeWrapperForSession(activeSession);
@@ -1924,7 +2037,7 @@
       activeResizeObserver.observe(container);
     }
 
-    const hasCues = resolveSessionCues(activeSession);
+    const hasCues = resolveSessionCues(activeSession, { allowActivateDisabled: true });
     publishCcAvailability(hasCues);
     syncAllXPlayerSwitches();
     if (hasCues) {
@@ -1984,9 +2097,7 @@
     if (shouldActivateVideo(video)) {
       activateVideoSession(video);
     } else if (video === activeVideo && video.muted && !isTweetDetailPage() && !isVideoInFullscreen(video)) {
-      if (activeSession?.wrapper) {
-        activeSession.wrapper.style.setProperty('display', 'none', 'important');
-      }
+      deactivateCurrentSession();
     }
   }
 
@@ -2139,10 +2250,10 @@
   // Bridge Messages (from x-page-bridge.js)
   // ==========================================
   window.addEventListener('message', (event) => {
-    if (isOrphaned) return;
+    if (isOrphaned || !checkContext()) return;
 
-    const expectedOrigin = chrome.runtime.getURL('').replace(/\/$/, '');
-    if (event.origin === expectedOrigin && event.data?.action === 'lasdoscas_resize') {
+    const expectedOrigin = safeGetRuntimeUrl('').replace(/\/$/, '');
+    if (expectedOrigin && event.origin === expectedOrigin && event.data?.action === 'lasdoscas_resize') {
       if (fullscreenSettingsIframe) {
         const requestedHeight = Number(event.data.height);
         if (Number.isFinite(requestedHeight) && requestedHeight > 0) {
@@ -2188,7 +2299,11 @@
       })();
     } else if (data.type === 'X_SUBTITLE_RESOURCE_URL' && data.url) {
       const existing = data.mediaId ? mediaSubtitleStore.get(data.mediaId) : null;
-      if (!existing || !existing.vttUrls.has(data.url)) {
+      if (data.kind === 'm3u8' || /\.m3u8(?:$|\?)/i.test(data.url)) {
+        if (!existing || !existing.cues.length) {
+          void loadM3u8UrlIntoStore(data.url, data.mediaId || '');
+        }
+      } else if (!existing || !existing.vttUrls.has(data.url)) {
         void loadVttUrlIntoStore(data.url, data.mediaId || '');
       }
     } else if (data.type === 'X_SUBTITLE_PLAYLIST_NO_CAPTIONS' && data.mediaId) {
@@ -2212,8 +2327,10 @@
     const host = document.fullscreenElement || document.body;
     if (!host) return;
 
+    const iframeUrl = safeGetRuntimeUrl('popup.html?platform=x');
+    if (!iframeUrl) return;
     fullscreenSettingsIframe = document.createElement('iframe');
-    fullscreenSettingsIframe.src = chrome.runtime.getURL('popup.html?platform=x');
+    fullscreenSettingsIframe.src = iframeUrl;
     fullscreenSettingsIframe.id = 'lasdoscas-fullscreen-iframe';
     fullscreenSettingsIframe.style.setProperty('position', 'fixed', 'important');
     fullscreenSettingsIframe.style.setProperty('top', 'min(60px, max(12px, calc(100vh - 592px)))', 'important');
@@ -2242,7 +2359,7 @@
     removeFullscreenSettings();
     scheduleControlReconcile();
     if (activeSession) {
-      const hasCues = resolveSessionCues(activeSession);
+      const hasCues = resolveSessionCues(activeSession, { allowActivateDisabled: true });
       if (hasCues) {
         ensureWrapperForSession(activeSession);
         renderActiveCue(true);
