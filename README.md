@@ -1,6 +1,10 @@
 # lasDoscas - Dual Subtitles for YouTube & X
 
-[简体中文](#简体中文) | [English](#english) | [Español](#español)
+&lt;p align=&quot;center&quot;&gt;
+  &lt;a href=&quot;#简体中文&quot;&gt;简体中文&lt;/a&gt; |
+  &lt;a href=&quot;#english&quot;&gt;English&lt;/a&gt; |
+  &lt;a href=&quot;#español&quot;&gt;Español&lt;/a&gt;
+&lt;/p&gt;
 
 ## 简体中文
 

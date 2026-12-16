@@ -515,6 +515,68 @@
     );
   }
 
+  function isVerticallyClippingStyle(style) {
+    if (!style) return false;
+    return (
+      style.overflow === 'hidden' ||
+      style.overflowY === 'hidden' ||
+      style.overflow === 'clip' ||
+      style.overflowY === 'clip'
+    );
+  }
+
+  function isHorizontalFlexStyle(style) {
+    if (!style) return false;
+    return (
+      (style.display === 'flex' || style.display === 'inline-flex') &&
+      (style.flexDirection === 'row' || style.flexDirection === 'row-reverse')
+    );
+  }
+
+  function parentHasTweetContentSiblings(parent, currentChild) {
+    if (!parent || !parent.children) return false;
+    const siblingSelector = '[data-testid="tweetText"], [role="group"], time, [data-testid="tweetTextarea_0"]';
+    for (const child of parent.children) {
+      if (child === currentChild) continue;
+      if (child.classList?.contains?.('custom-subtitle-wrapper')) continue;
+      if (typeof child.matches === 'function' && child.matches(siblingSelector)) {
+        return true;
+      }
+      if (typeof child.querySelector === 'function' && child.querySelector(siblingSelector)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function hasClippingMediaAncestor(node, stopAt, videoRect) {
+    let cur = node?.parentElement || null;
+    let prev = node;
+    let hops = 0;
+    while (cur && cur !== stopAt && cur !== document.body && cur !== document.documentElement && hops < 16) {
+      if (parentHasTweetContentSiblings(cur, prev)) {
+        return false;
+      }
+      const style = window.getComputedStyle(cur);
+      const rect = cur.getBoundingClientRect();
+      if (style.position === 'absolute' || style.position === 'fixed') {
+        return true;
+      }
+      if (
+        isVerticallyClippingStyle(style) &&
+        videoRect.height > 0 &&
+        rect.height > 0 &&
+        rect.height <= videoRect.height + 40
+      ) {
+        return true;
+      }
+      prev = cur;
+      cur = cur.parentElement;
+      hops += 1;
+    }
+    return false;
+  }
+
   function getBelowPlayerAnchorElement(video) {
     if (!video) return null;
     const article = video.closest('article[data-testid="tweet"]');
@@ -528,17 +590,9 @@
     const videoRect = el.getBoundingClientRect();
     let depth = 0;
 
-    while (el.parentElement && depth < 12) {
+    while (el.parentElement && depth < 24) {
       const parent = el.parentElement;
       if (parent === document.body || parent === document.documentElement || parent === article) {
-        break;
-      }
-
-      const parentHasTweetSiblings = Boolean(
-        parent.querySelector(':scope > [role="group"]') ||
-        parent.querySelector(':scope > [data-testid="tweetText"]')
-      );
-      if (parentHasTweetSiblings) {
         break;
       }
 
@@ -547,17 +601,36 @@
       const parentRect = parent.getBoundingClientRect();
 
       const elIsAbsoluteOrFixed = elStyle.position === 'absolute' || elStyle.position === 'fixed';
-      const parentClips =
-        parentStyle.overflow === 'hidden' ||
-        parentStyle.overflowY === 'hidden' ||
-        parentStyle.overflow === 'clip' ||
-        parentStyle.overflowY === 'clip';
+      const parentIsHorizontalFlex = isHorizontalFlexStyle(parentStyle);
+
+      // Must escape absolute/fixed positioning and horizontal flex rows
+      if (elIsAbsoluteOrFixed || parentIsHorizontalFlex) {
+        el = parent;
+        depth += 1;
+        continue;
+      }
+
+      // Stop right before the tweet content column that holds text / timestamp / action bar / reply box
+      if (parentHasTweetContentSiblings(parent, el)) {
+        break;
+      }
+
+      // Only treat overflow:hidden/clip as a media-card boundary when parent is still sized to the video box
+      const parentClipsVideoBox =
+        isVerticallyClippingStyle(parentStyle) &&
+        (videoRect.height <= 0 || parentRect.height <= videoRect.height + 40);
       const parentMatchesVideoBox =
         videoRect.height > 0 &&
-        Math.abs(parentRect.height - videoRect.height) <= 12 &&
-        Math.abs(parentRect.width - videoRect.width) <= 16;
+        Math.abs(parentRect.height - videoRect.height) <= 16 &&
+        Math.abs(parentRect.width - videoRect.width) <= 24;
 
-      if (elIsAbsoluteOrFixed || parentClips || parentMatchesVideoBox) {
+      if (parentClipsVideoBox || parentMatchesVideoBox) {
+        el = parent;
+        depth += 1;
+        continue;
+      }
+
+      if (hasClippingMediaAncestor(parent, article || document.body, videoRect)) {
         el = parent;
         depth += 1;
         continue;
@@ -571,7 +644,78 @@
       depth += 1;
     }
 
+    // Validate that the resolved anchor can host a visible below-player sibling
+    if (!el || !el.parentElement) return null;
+    const finalElStyle = window.getComputedStyle(el);
+    const finalParentStyle = window.getComputedStyle(el.parentElement);
+    if (
+      finalElStyle.position === 'absolute' ||
+      finalElStyle.position === 'fixed' ||
+      isHorizontalFlexStyle(finalParentStyle)
+    ) {
+      return null;
+    }
+    if (isVerticallyClippingStyle(finalParentStyle)) {
+      const parentRect = el.parentElement.getBoundingClientRect();
+      if (videoRect.height > 0 && parentRect.height > 0 && parentRect.height <= videoRect.height + 40) {
+        return null;
+      }
+    }
+
     return el;
+  }
+
+  function isWrapperVisiblyRenderedBelowPlayer(wrapper, video) {
+    if (!wrapper || !wrapper.isConnected || !video) return false;
+    const playerContainer = getVideoPlayerContainer(video) || video;
+    const vRect = playerContainer.getBoundingClientRect();
+    const wRect = wrapper.getBoundingClientRect();
+
+    // If the player itself isn't laid out yet, don't falsely reject
+    if (vRect.width < 80 || vRect.height < 60) return true;
+
+    // Must have meaningful rendered size and sit directly below the player (not sideways or below reply box)
+    if (wRect.width < Math.min(120, vRect.width * 0.5) || wRect.height < 24) {
+      return false;
+    }
+    if (wRect.top < vRect.bottom - 20 || wRect.top > vRect.bottom + 80) {
+      return false;
+    }
+
+    // Ensure no clipping ancestor cuts off the wrapper vertically or horizontally
+    let anc = wrapper.parentElement;
+    let hops = 0;
+    while (anc && anc !== document.body && anc !== document.documentElement && hops < 24) {
+      const style = window.getComputedStyle(anc);
+      const clipY =
+        style.overflow === 'hidden' ||
+        style.overflowY === 'hidden' ||
+        style.overflow === 'clip' ||
+        style.overflowY === 'clip';
+      const clipX =
+        style.overflow === 'hidden' ||
+        style.overflowX === 'hidden' ||
+        style.overflow === 'clip' ||
+        style.overflowX === 'clip';
+      if (clipY || clipX) {
+        const aRect = anc.getBoundingClientRect();
+        if (clipY && aRect.height > 0 && aRect.bottom < wRect.top + Math.min(24, wRect.height * 0.5)) {
+          return false;
+        }
+        if (clipX && aRect.width > 0 && aRect.right < wRect.left + Math.min(80, wRect.width * 0.5)) {
+          return false;
+        }
+      }
+      anc = anc.parentElement;
+      hops += 1;
+    }
+
+    // Also guard against full-viewport modals where below-player sits completely below the viewport
+    if (vRect.height >= window.innerHeight * 0.85 && wRect.top >= window.innerHeight - 16) {
+      return false;
+    }
+
+    return true;
   }
 
   function getVideoMediaId(video) {
@@ -821,6 +965,31 @@
     return true;
   }
 
+  function activateBestVisibleVideo() {
+    if (isOrphaned || !currentSettings.enabled) return false;
+    let bestVideo = null;
+    let bestScore = -1;
+    for (const video of trackedVideos) {
+      if (!video.isConnected || !shouldActivateVideo(video)) continue;
+      const rect = video.getBoundingClientRect();
+      const inViewport = rect.bottom > 0 && rect.top < window.innerHeight && rect.width >= 120;
+      let score = 0;
+      if (isVideoInFullscreen(video)) score += 100;
+      if (!video.muted && video.volume > 0) score += 20;
+      if (inViewport) score += 10;
+      if (isTweetDetailPage()) score += 5;
+      if (score > bestScore) {
+        bestScore = score;
+        bestVideo = video;
+      }
+    }
+    if (bestVideo) {
+      activateVideoSession(bestVideo);
+      return true;
+    }
+    return false;
+  }
+
   function reconcileXPlayerControls() {
     if (document.hidden || isOrphaned || !checkContext()) return;
     if (activeVideo?.isConnected) {
@@ -832,6 +1001,9 @@
       if (rect.bottom > 0 && rect.top < window.innerHeight && rect.width >= 160) {
         ensureXPlayerPluginControl(video);
       }
+    }
+    if (currentSettings.enabled && (!activeSession || !activeVideo?.isConnected)) {
+      activateBestVisibleVideo();
     }
   }
 
@@ -1765,18 +1937,34 @@
 
     const isFullscreen = isVideoInFullscreen(session.video);
     if (isFullscreen) {
+      session.nonFullscreenLayoutMode = 'default';
+      session.failedBelowAnchor = null;
       const fsHost = document.fullscreenElement || playerContainer;
       if (wrapper.parentNode !== fsHost) {
         fsHost.appendChild(wrapper);
       }
     } else {
       const anchor = getBelowPlayerAnchorElement(session.video);
-      if (anchor && anchor.parentNode) {
+      let mountedBelow = false;
+      if (anchor && anchor.parentNode && anchor !== session.failedBelowAnchor) {
+        wrapper.setAttribute('data-layout-mode', 'default');
         if (anchor.nextSibling !== wrapper) {
           anchor.parentNode.insertBefore(wrapper, anchor.nextSibling);
         }
-      } else if (wrapper.parentNode !== playerContainer) {
-        playerContainer.appendChild(wrapper);
+        if (isWrapperVisiblyRenderedBelowPlayer(wrapper, session.video)) {
+          mountedBelow = true;
+          session.nonFullscreenLayoutMode = 'default';
+          session.failedBelowAnchor = null;
+        } else {
+          session.failedBelowAnchor = anchor;
+        }
+      }
+
+      if (!mountedBelow) {
+        session.nonFullscreenLayoutMode = 'overlay';
+        if (wrapper.parentNode !== playerContainer) {
+          playerContainer.appendChild(wrapper);
+        }
       }
     }
 
@@ -1791,7 +1979,9 @@
     if (!wrapper || !session?.video) return;
 
     const isFullscreen = isVideoInFullscreen(session.video);
-    const layoutMode = isFullscreen ? 'fullscreen' : 'default';
+    const layoutMode = isFullscreen
+      ? 'fullscreen'
+      : (session.nonFullscreenLayoutMode === 'overlay' ? 'overlay' : 'default');
     wrapper.setAttribute('data-layout-mode', layoutMode);
     wrapper.setAttribute('dir', isRtlLanguage(session.sourceLang) ? 'rtl' : 'ltr');
     wrapper.setAttribute('data-fs-bg-style', currentSettings.fsBgStyle);
@@ -1865,6 +2055,9 @@
           'important'
         );
       }
+    } else if (layoutMode === 'overlay') {
+      wrapper.style.setProperty('background', 'rgba(24, 24, 27, 0.88)', 'important');
+      wrapper.style.setProperty('box-shadow', '0 6px 20px rgba(0, 0, 0, 0.45)', 'important');
     } else {
       wrapper.style.setProperty('background', '#1f1f1f', 'important');
       wrapper.style.setProperty('box-shadow', '0 4px 15px rgba(0, 0, 0, 0.3)', 'important');
@@ -1924,7 +2117,8 @@
         const transEl = wrapper.querySelector('.custom-translated-text');
         if (srcEl) srcEl.textContent = '\u00a0';
         if (transEl) transEl.textContent = '\u00a0';
-        if (isFullscreen && (currentSettings.fsBgStyle === 'none' || currentSettings.fsBgStyle === 'fit')) {
+        const isOverlay = !isFullscreen && activeSession.nonFullscreenLayoutMode === 'overlay';
+        if (isOverlay || (isFullscreen && (currentSettings.fsBgStyle === 'none' || currentSettings.fsBgStyle === 'fit'))) {
           wrapper.style.setProperty('display', 'none', 'important');
         } else {
           wrapper.style.removeProperty('display');
@@ -2358,7 +2552,20 @@
     // Automatically close floating settings panel when entering or exiting fullscreen
     removeFullscreenSettings();
     scheduleControlReconcile();
+    if (!activeSession && currentSettings.enabled) {
+      const fsEl = document.fullscreenElement;
+      const fsVideo = fsEl
+        ? (fsEl.tagName === 'VIDEO' ? fsEl : fsEl.querySelector('video'))
+        : null;
+      if (fsVideo) {
+        trackVideoElement(fsVideo);
+        activateVideoSession(fsVideo);
+      } else {
+        activateBestVisibleVideo();
+      }
+    }
     if (activeSession) {
+      activeSession.failedBelowAnchor = null;
       const hasCues = resolveSessionCues(activeSession, { allowActivateDisabled: true });
       if (hasCues) {
         ensureWrapperForSession(activeSession);
@@ -2367,7 +2574,15 @@
         removeWrapperForSession(activeSession);
       }
     }
-    setTimeout(reconcileXPlayerControls, 150);
+    setTimeout(() => {
+      if (isOrphaned) return;
+      reconcileXPlayerControls();
+      if (activeSession && currentSettings.enabled) {
+        activeSession.failedBelowAnchor = null;
+        ensureWrapperForSession(activeSession);
+        renderActiveCue(true);
+      }
+    }, 150);
   });
 
   window.addEventListener('keydown', (e) => {
@@ -2433,6 +2648,7 @@
           deactivateCurrentSession();
         } else {
           scanForVideos();
+          activateBestVisibleVideo();
         }
       }
 

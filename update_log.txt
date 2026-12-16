@@ -1,3 +1,9 @@
+v4.8.2 - 2026-12-16
+
+- 修复 X 平台非全屏模式下双语字幕无法显示或挂载位置偏移的问题：优化 x-content.js 的 getBelowPlayerAnchorElement() 锚点查找逻辑，将上溯深度扩展至 24 层并跳过绝对定位、横向 Flex 与贴近视频尺寸的裁剪容器，同时在遇到推文正文、时间栏或操作栏兄弟子树时精准停止，确保字幕栏紧贴视频下方、时间戳上方展示。
+- 新增 X 非全屏字幕栏可见性校验与内嵌悬浮兜底：在 ensureWrapperForSession() 中通过 isWrapperVisiblyRenderedBelowPlayer() 校验渲染尺寸、纵向距离与祖先裁剪状态；当受限卡片或视频弹窗无法在视频下方完整展示时，自动切换至播放器内部悬浮模式（data-layout-mode="overlay"），无字幕空档时自动隐藏。
+- 修复 X 端通过弹窗或设置页开启字幕后未立即激活已跟踪视频的问题：新增 activateBestVisibleVideo()，在 storage.onChanged、reconcileXPlayerControls() 及 fullscreenchange（含退出全屏 150ms 布局稳定后）同步激活会话并校正字幕栏位置，同时在 style.css 中为默认模式补充 flex: 0 0 auto !important。
+
 v4.8.1 - 2026-12-15
 
 - 修复 X 平台点击静音/取消静音按钮后不弹出字幕背景框且误关官方字幕的问题：不再将处于 showing 状态的原生 textTracks 强制改为 hidden，仅在插件字幕框实际展示时通过 [data-lasdoscas-x-active="true"] CSS 规则在视觉上隐藏原生字幕层，避免破坏 X 播放器官方 CC 状态；仅对当前激活视频的 disabled 字幕轨按需切为 hidden 并监听 cuechange。
