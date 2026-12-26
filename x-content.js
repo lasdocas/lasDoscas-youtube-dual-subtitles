@@ -1377,7 +1377,7 @@
                 lang: currentSettings.lang,
                 provider: targetProvider,
                 priority: 'prefetch',
-                requestKind: 'subtitle_visible',
+                requestKind: 'subtitle_fulltrack',
                 connectionFingerprint,
                 aiSessionId: fullAiSessionId
               },

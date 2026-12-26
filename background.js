@@ -882,13 +882,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
     const batch = parseAiBatchPayload(text);
     const isVisibleSubtitleRequest = request.requestKind === 'subtitle_visible';
+    const isFullTrackSubtitleRequest = request.requestKind === 'subtitle_fulltrack';
     const isSubtitleRequest = request.requestKind === 'subtitle' ||
-      isVisibleSubtitleRequest || Boolean(sender?.tab);
+      isVisibleSubtitleRequest || isFullTrackSubtitleRequest || Boolean(sender?.tab);
     if (isSubtitleRequest && !batch) {
       sendResponse({ translation: '', source: '', error: 'ai_batch_required' });
       return false;
     }
-    if (isSubtitleRequest && !isSubtitleAiBatchLargeEnough(batch, isVisibleSubtitleRequest)) {
+    if (
+      isSubtitleRequest &&
+      !isFullTrackSubtitleRequest &&
+      !isSubtitleAiBatchLargeEnough(batch, isVisibleSubtitleRequest)
+    ) {
       sendResponse({ translation: '', source: '', error: 'ai_batch_too_small' });
       return false;
     }

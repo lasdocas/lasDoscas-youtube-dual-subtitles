@@ -11,26 +11,148 @@
   let observedTranslationLanguageCode = '';
   let cachedMoviePlayer = null;
   let cachedSubtitleButton = null;
+  const MAX_CAPTURED_CAPTIONS = 24;
+  const capturedCaptionPayloads = new Map();
+  const capturedCaptionUrls = new Map();
+
+  function buildCapturedCaptionKey(videoId, lang = '', kind = '', tlang = '') {
+    return [
+      String(videoId || '').trim(),
+      String(lang || '').trim().toLowerCase(),
+      String(kind || '').trim().toLowerCase(),
+      String(tlang || '').trim().toLowerCase()
+    ].join('|');
+  }
+
+  function setBoundedMapEntry(map, key, value, maxSize = MAX_CAPTURED_CAPTIONS) {
+    map.delete(key);
+    map.set(key, value);
+    while (map.size > maxSize) {
+      map.delete(map.keys().next().value);
+    }
+  }
+
+  function recordObservedCaptionUrl(meta) {
+    if (!meta?.videoId || !meta?.url) return;
+    const key = buildCapturedCaptionKey(meta.videoId, meta.lang, meta.kind, meta.tlang);
+    const existing = capturedCaptionUrls.get(key);
+    // Keep a pot-authenticated URL over a pot-less URL for the same track.
+    if (existing?.hasPot && !meta.hasPot) return;
+    setBoundedMapEntry(capturedCaptionUrls, key, {
+      url: meta.url,
+      hasPot: Boolean(meta.hasPot),
+      observedAt: Date.now()
+    });
+  }
+
+  function parseJson3Payload(raw) {
+    if (!raw) return null;
+    let data = raw;
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed[0] !== '{') return null;
+      try {
+        data = JSON.parse(trimmed);
+      } catch {
+        return null;
+      }
+    }
+    if (!data || typeof data !== 'object' || !Array.isArray(data.events) || !data.events.length) {
+      return null;
+    }
+    return data;
+  }
+
+  function cacheObservedCaptionPayload(meta, raw) {
+    if (!meta?.videoId) return false;
+    const data = parseJson3Payload(raw);
+    if (!data) return false;
+    const key = buildCapturedCaptionKey(meta.videoId, meta.lang, meta.kind, meta.tlang);
+    const hadPrevious = capturedCaptionPayloads.has(key);
+    setBoundedMapEntry(capturedCaptionPayloads, key, {
+      url: meta.url,
+      data,
+      observedAt: Date.now()
+    });
+    if (!hadPrevious) {
+      try {
+        window.postMessage({
+          source: BRIDGE_SOURCE,
+          type: 'CAPTION_PAYLOAD_CAPTURED',
+          videoId: meta.videoId,
+          lang: meta.lang,
+          kind: meta.kind,
+          tlang: meta.tlang
+        }, window.location.origin);
+      } catch {
+        // Ignore postMessage failures in restricted contexts.
+      }
+    }
+    return true;
+  }
+
+  function findCapturedEntry(map, videoId, lang = '', kind = '', tlang = '') {
+    const vid = String(videoId || '').trim();
+    if (!vid) return null;
+    const normLang = String(lang || '').trim().toLowerCase();
+    const normKind = String(kind || '').trim().toLowerCase();
+    const normTlang = String(tlang || '').trim().toLowerCase();
+
+    const exactKey = buildCapturedCaptionKey(vid, normLang, normKind, normTlang);
+    if (map.has(exactKey)) return map.get(exactKey);
+
+    if (normKind !== 'asr') {
+      const manualKey = buildCapturedCaptionKey(vid, normLang, '', normTlang);
+      if (map.has(manualKey)) return map.get(manualKey);
+    }
+
+    const baseLang = normLang.split('-')[0];
+    if (baseLang) {
+      for (const [key, entry] of map.entries()) {
+        const [eVid, eLang, eKind, eTlang] = key.split('|');
+        if (eVid !== vid || eTlang !== normTlang) continue;
+        if ((normKind === 'asr') !== (eKind === 'asr')) continue;
+        if (eLang === normLang || eLang.split('-')[0] === baseLang) return entry;
+      }
+    }
+    return null;
+  }
 
   function observeNativeCaptionRequest(input) {
     const rawUrl = typeof input === 'string' ? input : input?.url;
-    if (!rawUrl) return false;
+    if (!rawUrl) return null;
 
     let url;
     try {
       url = new URL(rawUrl, window.location.href);
     } catch (error) {
-      return false;
+      return null;
     }
-    if (!/\/api\/timedtext\/?$/i.test(url.pathname)) return false;
+    if (!/\/api\/timedtext\/?$/i.test(url.pathname)) return null;
 
     const videoId = url.searchParams.get('v') || '';
     const pageVideoId = new URL(window.location.href).searchParams.get('v') || '';
-    if (videoId && pageVideoId && videoId !== pageVideoId) return false;
+    if (videoId && pageVideoId && videoId !== pageVideoId) return null;
 
-    observedCaptionRequestVideoId = videoId || pageVideoId;
-    observedTranslationLanguageCode = url.searchParams.get('tlang') || '';
-    return true;
+    const resolvedVideoId = videoId || pageVideoId;
+    const lang = url.searchParams.get('lang') || '';
+    const kind = url.searchParams.get('kind') || '';
+    const tlang = url.searchParams.get('tlang') || '';
+    const hasPot = Boolean(url.searchParams.get('pot'));
+
+    observedCaptionRequestVideoId = resolvedVideoId;
+    observedTranslationLanguageCode = tlang;
+
+    const meta = {
+      videoId: resolvedVideoId,
+      lang,
+      kind,
+      tlang,
+      hasPot,
+      url: url.href
+    };
+    recordObservedCaptionUrl(meta);
+    return meta;
   }
 
   function syncObservedCaptionRequestFromPerformance() {
@@ -43,8 +165,14 @@
       return;
     }
 
-    for (let index = entries.length - 1; index >= 0; index -= 1) {
-      if (observeNativeCaptionRequest(entries[index]?.name)) return;
+    let latestObserved = null;
+    for (let index = 0; index < entries.length; index += 1) {
+      const meta = observeNativeCaptionRequest(entries[index]?.name);
+      if (meta) latestObserved = meta;
+    }
+    if (latestObserved) {
+      observedCaptionRequestVideoId = latestObserved.videoId;
+      observedTranslationLanguageCode = latestObserved.tlang;
     }
   }
 
@@ -52,8 +180,18 @@
     if (typeof window.fetch === 'function') {
       const nativeFetch = window.fetch;
       window.fetch = function (...args) {
-        observeNativeCaptionRequest(args[0]);
-        return nativeFetch.apply(this, args);
+        const meta = observeNativeCaptionRequest(args[0]);
+        const promise = nativeFetch.apply(this, args);
+        if (meta && promise && typeof promise.then === 'function') {
+          promise.then((response) => {
+            if (!response || !response.ok || typeof response.clone !== 'function') return;
+            const finalMeta = response.url ? (observeNativeCaptionRequest(response.url) || meta) : meta;
+            response.clone().text().then((text) => {
+              cacheObservedCaptionPayload(finalMeta, text);
+            }).catch(() => {});
+          }).catch(() => {});
+        }
+        return promise;
       };
     }
 
@@ -61,9 +199,33 @@
     if (xhrPrototype && typeof xhrPrototype.open === 'function') {
       const nativeOpen = xhrPrototype.open;
       xhrPrototype.open = function (method, url, ...rest) {
-        observeNativeCaptionRequest(url);
+        this.__lasDoscasCaptionMeta = observeNativeCaptionRequest(url);
         return nativeOpen.call(this, method, url, ...rest);
       };
+      if (typeof xhrPrototype.send === 'function') {
+        const nativeSend = xhrPrototype.send;
+        xhrPrototype.send = function (...args) {
+          const meta = this.__lasDoscasCaptionMeta;
+          if (meta && typeof this.addEventListener === 'function') {
+            this.addEventListener('load', () => {
+              try {
+                if (this.status < 200 || this.status >= 300) return;
+                const finalMeta = this.responseURL
+                  ? (observeNativeCaptionRequest(this.responseURL) || meta)
+                  : meta;
+                if (!this.responseType || this.responseType === 'text') {
+                  cacheObservedCaptionPayload(finalMeta, this.responseText);
+                } else if (this.responseType === 'json') {
+                  cacheObservedCaptionPayload(finalMeta, this.response);
+                }
+              } catch {
+                // Ignore unreadable XHR response bodies.
+              }
+            }, { once: true });
+          }
+          return nativeSend.apply(this, args);
+        };
+      }
     }
   }
 
@@ -422,12 +584,23 @@
       recommendedSourceTrack = normalizeTrack(bestManual || bestAsr);
     }
 
+    const capturedUrlEntry = normalizedTrack
+      ? findCapturedEntry(
+          capturedCaptionUrls,
+          videoId,
+          normalizedTrack.languageCode,
+          normalizedTrack.kind,
+          ''
+        )
+      : null;
+
     return {
       videoId,
       videoTitle,
       publishDate,
       trackKey,
       selectedTrack: normalizedTrack,
+      observedCaptionUrl: capturedUrlEntry?.url || '',
       recommendedManualTrack,
       recommendedSourceTrack,
       captionsEnabled,
@@ -493,6 +666,31 @@
         type: 'SNAPSHOT_RESPONSE',
         requestId: message.requestId,
         snapshot: getSnapshot()
+      }, window.location.origin);
+      return;
+    }
+
+    if (message.type === 'REQUEST_CAPTURED_CAPTION') {
+      const payloadEntry = findCapturedEntry(
+        capturedCaptionPayloads,
+        message.videoId,
+        message.lang,
+        message.kind,
+        message.tlang
+      );
+      const urlEntry = findCapturedEntry(
+        capturedCaptionUrls,
+        message.videoId,
+        message.lang,
+        message.kind,
+        message.tlang
+      );
+      window.postMessage({
+        source: BRIDGE_SOURCE,
+        type: 'CAPTURED_CAPTION_RESPONSE',
+        requestId: message.requestId,
+        data: payloadEntry?.data || null,
+        url: payloadEntry?.url || urlEntry?.url || ''
       }, window.location.origin);
       return;
     }
