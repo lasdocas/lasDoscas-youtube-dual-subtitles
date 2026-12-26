@@ -1,3 +1,10 @@
+v4.8.3 - 2026-12-27
+
+- 修复 YouTube 字幕文件（JSON3）因缺少 PO Token（pot）返回空响应体或限流失败，导致在部分 Chrome 会话（含 macOS Chrome）下退回兜底模式、AI 翻译卡住且导出弹窗不显示已译进度与「AI 译完全片」按钮的问题：在 page-bridge.js 拦截页面原生 /api/timedtext 的 fetch/XHR 请求时同步缓存带 pot 的 URL 与 JSON3 响应正文，content.js 的 downloadCaptionJson3() 优先复用捕获正文及 pot URL，并支持在捕获到原生正文后自动升级回 FILE_READY 完整时间轴模式。
+- 优化 YouTube 切换 AI 开关时的字幕轨复用：在 FILE_READY 且已加载字幕列表时，新增 reloadTranslationsForCurrentTrack() 直接保留已解析字幕并重建翻译与 AI 批次，不再清空重拉 YouTube 字幕轨。
+- 修复 YouTube 兜底渲染与实时 AI 卡顿问题：bindMutationObserver() 增加 characterData: true 监听以捕获就地修改文本节点；translateLiveAsrSentence() 与 renderDomTranslationFallback() 立即渲染最新原文不因翻译延迟/失败阻塞画面；flushRealtimeAiBatch() 放宽首屏短批阈值；修复 LIVE_ASR / RETRYABLE_ERROR 下 getExportEntries() 返回空数组导致无法显示导出进度的问题。
+- 修复 content.js 中 chrome.storage.onChanged 缺少 areaName 过滤及误响应 x_ 前缀密钥变更的问题，避免 session 诊断/缓存写入打断 AI 调度；同时在 background.js、content.js 与 x-content.js 为全片 AI 翻译引入 subtitle_fulltrack 请求类型，放行末尾仅剩 1 条未译字幕的收尾批次，并补充 6 项回归测试。
+
 v4.8.2 - 2026-12-16
 
 - 修复 X 平台非全屏模式下双语字幕无法显示或挂载位置偏移的问题：优化 x-content.js 的 getBelowPlayerAnchorElement() 锚点查找逻辑，将上溯深度扩展至 24 层并跳过绝对定位、横向 Flex 与贴近视频尺寸的裁剪容器，同时在遇到推文正文、时间栏或操作栏兄弟子树时精准停止，确保字幕栏紧贴视频下方、时间戳上方展示。
